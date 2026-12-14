@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Привычки дня</title>
+  <meta name="description" content="Привычки дня: отметки, счётчики и таймеры, заметки, серии и итоги — офлайн на телефоне." />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
+  <meta name="theme-color" content="#0B0A09" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Привычки" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <button class="icon-btn" id="backBtn" type="button" aria-label="Назад" hidden>‹</button>
+      <div class="topbar__titles">
+        <div class="eyebrow" id="eyebrow">привычки дня</div>
+        <h1 class="title" id="title">Сегодня</h1>
+      </div>
+      <button class="icon-btn" id="gearBtn" type="button" aria-label="Настройки">
+        <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3.2"></circle>
+          <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.1-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.56-1.1 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9a1.7 1.7 0 0 0 1.56 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"></path>
+        </svg>
+      </button>
+    </header>
+
+    <main class="screen" id="screen"></main>
+
+    <nav class="tabs" aria-label="Разделы">
+      <button class="tab is-active" type="button" data-tab="today" aria-current="page">
+        <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11.2V12a8 8 0 1 1-4.7-7.3"></path><path d="M20 5l-8.4 8.4L8 9.8"></path></svg>
+        <span>Сегодня</span>
+      </button>
+      <button class="tab" type="button" data-tab="stats">
+        <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20V12"></path><path d="M12 20V5"></path><path d="M19 20v-5"></path></svg>
+        <span>Статистика</span>
+      </button>
+    </nav>
+  </div>
+
+  <dialog class="dialog" id="settingsDialog">
+    <form method="dialog" class="dialog__panel">
+      <h2 class="dialog__title">Настройки</h2>
+
+      <div class="field">
+        <div class="label">ТЕМА</div>
+        <div class="seg" id="themeSeg">
+          <button class="seg__btn" type="button" data-theme-value="dark">Тёмная</button>
+          <button class="seg__btn" type="button" data-theme-value="light">Светлая</button>
+          <button class="seg__btn" type="button" data-theme-value="system">Как на телефоне</button>
+        </div>
+        <p class="hint">Выбор сохраняется и сразу применяется ко всем экранам.</p>
+      </div>
+
+      <div class="field">
+        <div class="label">НАЧАЛО НЕДЕЛИ</div>
+        <div class="seg" id="weekSeg">
+          <button class="seg__btn" type="button" data-week-value="monday">Понедельник</button>
+          <button class="seg__btn" type="button" data-week-value="sunday">Воскресенье</button>
+        </div>
+        <p class="hint">Меняет недели в итогах, календаре и сериях. Старые записи не пересчитываются.</p>
+      </div>
+
+      <div class="field">
+        <div class="label">ПРИВЫЧКИ</div>
+        <button class="link-row" type="button" id="setsBtn">
+          <span class="link-row__icon">▦</span>
+          <span class="link-row__text"><strong>Наборы привычек</strong><small>Готовые наборы и свой</small></span>
+          <span class="chev">›</span>
+        </button>
+        <label class="toggle-row">
+          <span><strong>Отпуск до</strong><small>Все привычки отдыхают: пропусков нет и серии не рвутся.</small></span>
+          <input type="checkbox" id="vacationToggle" />
+        </label>
+        <label class="field__row" id="vacationRow" hidden>
+          <span>До</span>
+          <input class="input" type="date" id="vacationDate" />
+        </label>
+      </div>
+
+      <div class="field">
+        <div class="label">ДАННЫЕ</div>
+        <p class="hint">Всё хранится только на этом телефоне. Копия — обычный файл JSON.</p>
+        <div class="button-row">
+          <button class="btn btn--ghost" type="button" id="exportBtn">Экспорт</button>
+          <label class="btn btn--ghost">Импорт<input type="file" id="importInput" accept="application/json,.json" hidden /></label>
+        </div>
+        <button class="btn btn--ghost" type="button" id="csvBtn">Экспорт записей в CSV</button>
+        <p class="hint">Таблица для Numbers и Excel: дата, привычка, значение, цель, «выполнено» и заметка.</p>
+        <p class="status" id="settingsStatus"></p>
+      </div>
+
+      <div class="field">
+        <div class="label">ПРИЛОЖЕНИЕ</div>
+        <p class="hint">Привычки дня · веб-версия 2.0 · работает офлайн и ставится на экран Домой.</p>
+        <button class="btn btn--danger" type="button" id="resetBtn">Сбросить все данные</button>
+      </div>
+
+      <div class="dialog__actions">
+        <button class="btn btn--primary" type="button" data-close>Готово</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="dialog" id="habitDialog">
+    <form method="dialog" class="dialog__panel" id="habitForm">
+      <h2 class="dialog__title" id="habitTitle">Новая привычка</h2>
+      <div id="habitBody"></div>
+      <div class="dialog__actions dialog__actions--split">
+        <button class="btn btn--ghost" type="button" id="archiveBtn" hidden>В архив</button>
+        <button class="btn btn--primary" type="button" id="saveHabitBtn">Сохранить</button>
+      </div>
+      <button class="btn btn--ghost btn--danger" type="button" id="deleteHabitBtn" hidden>Удалить привычку</button>
+    </form>
+  </dialog>
+
+  <dialog class="dialog" id="confirmDialog">
+    <form method="dialog" class="dialog__panel">
+      <h2 class="dialog__title" id="confirmTitle">Удалить?</h2>
+      <p class="hint" id="confirmText"></p>
+      <div class="dialog__actions dialog__actions--split">
+        <button class="btn btn--ghost" type="button" data-close>Отмена</button>
+        <button class="btn btn--danger" type="button" id="confirmOk">Удалить</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <noscript><p class="noscript">Для привычек дня нужен включённый JavaScript.</p></noscript>
+
+  <script src="./app.js"></script>
+</body>
+</html>

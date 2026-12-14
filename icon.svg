@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Привычки дня">
+  <defs>
+    <linearGradient id="ring" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FF8A3D" />
+      <stop offset="1" stop-color="#FFC145" />
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.28" r="0.7">
+      <stop offset="0" stop-color="#FF8A3D" stop-opacity="0.34" />
+      <stop offset="1" stop-color="#FF8A3D" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="#0B0A09" />
+  <rect width="512" height="512" rx="116" fill="url(#glow)" />
+  <circle cx="256" cy="256" r="132" fill="none" stroke="#1F1B16" stroke-width="20" />
+  <path d="M256 124a132 132 0 0 1 132 132" fill="none" stroke="url(#ring)" stroke-width="20" stroke-linecap="round" />
+  <path d="M186 264l52 52 96-112" fill="none" stroke="#FF8A3D" stroke-width="28" stroke-linecap="round" stroke-linejoin="round" />
+</svg>
