@@ -1,5 +1,5 @@
 /* Офлайн-кеш приложения. Меняй CACHE при выпуске новой версии. */
-const CACHE = 'privychki-pwa-2026-06-05-3';
+const CACHE = 'privychki-pwa-2026-06-05-4';
 
 const ASSETS = [
   './',
@@ -38,6 +38,11 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
   if (url.origin !== location.origin) return;
+
+  if (url.pathname.endsWith('/version.json')) {
+    event.respondWith(fetch(request, { cache: 'no-store' }));
+    return;
+  }
 
   event.respondWith(
     caches.match(request, { ignoreSearch: true }).then((cached) => {

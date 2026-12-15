@@ -66,6 +66,9 @@
   var installed = false;
   var notifyFired = {};
   var notifyTimer = 0;
+  var appVersion = 3;
+  var appUpdate = null;
+  var updateSkipped = false;
 
   // ---- состояние и файл
 
@@ -631,6 +634,63 @@
     '</div>';
   }
 
+  // ---- проверка обновления
+
+  function checkUpdate() {
+    if (updateSkipped) return;
+
+    fetch('./version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (response) {
+      return response.ok ? response.json() : null;
+    }).then(function (data) {
+      if (!data || typeof data.version !== 'number') return;
+
+      if (data.version <= appVersion) {
+        if (appUpdate) {
+          appUpdate = null;
+          render();
+        }
+        return;
+      }
+
+      if (appUpdate && appUpdate.version === data.version) return;
+      appUpdate = { version: data.version, updatedAt: data.updatedAt || '' };
+      render();
+    }).catch(function () {});
+  }
+
+  function updateCard() {
+    return '<div class="card">' +
+      '<div class="label">ОБНОВЛЕНИЕ</div>' +
+      '<p class="hint">Вышла версия ' + appUpdate.version + '. Обновить сейчас или позже?</p>' +
+      '<div class="button-row">' +
+        '<button class="btn btn--primary" type="button" data-act="updateNow">Обновить сейчас</button>' +
+        '<button class="btn btn--ghost" type="button" data-act="updateLater">Позже</button>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function updateNow() {
+    toast('Обновляем…');
+
+    var reload = function () { window.location.reload(); };
+
+    if (!('caches' in window)) {
+      reload();
+      return;
+    }
+
+    caches.keys().then(function (keys) {
+      return Promise.all(keys.map(function (name) { return caches.delete(name); }));
+    }).then(function () {
+      if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+        return navigator.serviceWorker.getRegistrations();
+      }
+      return [];
+    }).then(function (list) {
+      return Promise.all((list || []).map(function (registration) { return registration.unregister(); }));
+    }).then(reload).catch(reload);
+  }
+
   // ---- экран «Сегодня»
 
   function todayScreen() {
@@ -654,6 +714,10 @@
 
     if (!isStandalone()) {
       parts.push(installCard());
+    }
+
+    if (appUpdate) {
+      parts.push(updateCard());
     }
 
     parts.push(weekRow(now));
@@ -2432,6 +2496,19 @@
       return;
     }
 
+    if (act === 'updateNow') {
+      updateNow();
+      return;
+    }
+
+    if (act === 'updateLater') {
+      updateSkipped = true;
+      appUpdate = null;
+      render();
+      toast('Обновим в следующий раз');
+      return;
+    }
+
     if (act === 'install') {
       if (installEvent) {
         installEvent.prompt();
@@ -2949,11 +3026,13 @@
       } else {
         render();
         checkReminders();
+        checkUpdate();
       }
     });
 
     setInterval(checkReminders, 30000);
     checkReminders();
+    checkUpdate();
 
     setInterval(function () {
       var ids = Object.keys(state.running);
