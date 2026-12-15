@@ -1,5 +1,5 @@
 /* Офлайн-кеш приложения. Меняй CACHE при выпуске новой версии. */
-const CACHE = 'privychki-pwa-2026-06-05-2';
+const CACHE = 'privychki-pwa-2026-06-05-3';
 
 const ASSETS = [
   './',
