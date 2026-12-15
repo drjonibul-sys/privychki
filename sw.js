@@ -1,5 +1,5 @@
 /* Офлайн-кеш приложения. Меняй CACHE при выпуске новой версии. */
-const CACHE = 'privychki-pwa-2026-06-05-4';
+const CACHE = 'privychki-pwa-2026-06-05-5';
 
 const ASSETS = [
   './',
@@ -7,7 +7,8 @@ const ASSETS = [
   './styles.css',
   './app.js',
   './manifest.webmanifest',
-  './icon.svg'
+  './favicon.png',
+  './apple-touch-icon.png'
 ];
 
 self.addEventListener('install', (event) => {

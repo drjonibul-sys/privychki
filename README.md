@@ -47,4 +47,5 @@ Face ID, виджеты и живой виджет, Apple Health и Garmin, iClo
 - `styles.css` — палитра и компоненты;
 - `app.js` — состояние, расчёты, экраны;
 - `sw.js` — офлайн-кеш;
-- `manifest.webmanifest` — имя, цвета и иконка приложения.
+- `manifest.webmanifest` — имя, цвета и иконка приложения;
+- `favicon.png` и `apple-touch-icon.png` — иконка-циферблат в оранжевых оттенках.
