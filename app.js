@@ -66,9 +66,19 @@
   var installed = false;
   var notifyFired = {};
   var notifyTimer = 0;
-  var appVersion = '0.5.0';
+  var appVersion = '0.6.0';
   var appUpdate = null;
   var updateSkipped = false;
+  var editMode = false;
+  var pressTimer = 0;
+  var pressStart = null;
+  var suppressClick = false;
+
+  function haptic() {
+    if (navigator.vibrate) {
+      try { navigator.vibrate(8); } catch (e) {}
+    }
+  }
 
   // ---- состояние и файл
 
@@ -761,14 +771,18 @@
 
     parts.push(filterBar());
 
+    if (editMode) {
+      parts.push(editBanner());
+    }
+
     if (!habitsOn(now).length) {
       parts.push(card('<p class="hint" style="text-align:center">На сегодня привычек нет — добавь их кнопкой снизу или сними отпуск и паузу.</p>'));
     } else {
       parts.push(groups(now));
     }
 
-    if (visibleHabits(now).length > 1) {
-      parts.push('<p class="hint" style="padding:0 4px">Перетащи карточку, чтобы изменить порядок.</p>');
+    if (visibleHabits(now).length > 1 && !editMode) {
+      parts.push('<p class="hint" style="padding:0 4px">Долгое нажатие на плитку — переставить или убрать.</p>');
     }
 
     parts.push(dayNoteCard(now));
@@ -873,10 +887,35 @@
     return card('<strong class="empty" style="color:var(--text)">' + title + '</strong><p class="hint" style="text-align:center">' + text + '</p>');
   }
 
+  /* Долгое нажатие на плитку включает правку: перестановку и удаление. */
+
+  function editBanner() {
+    return '<div class="edit-banner" role="status">' +
+      '<span class="edit-banner__icon">✥</span>' +
+      '<span class="edit-banner__text">Тяни плитку за ручку или двигай стрелками. Минус убирает её из дня.</span>' +
+      '<button class="edit-banner__done" type="button" data-act="editDone">Готово</button>' +
+    '</div>';
+  }
+
+  function removeHabit(habit) {
+    askConfirm('Убрать «' + habit.name + '» из списка?', 'Привычка уйдёт в архив: из дня она пропадёт, история останется, и её можно вернуть в редакторе.', function () {
+      var stored = state.habits.filter(function (item) { return item.id === habit.id; })[0];
+      if (!stored) return;
+      stored.archived = true;
+      stored.updatedAt = new Date().toISOString();
+      delete state.running[habit.id];
+      saveNow();
+      render();
+      toast('«' + habit.name + '» в архиве');
+    });
+  }
+
   function habitCard(habit, date) {
     var done = isDone(habit, date);
     var resting = isResting(habit, date);
     var tint = habit.colorHex;
+    // Правка плиток включается только на сегодняшнем дне.
+    var editing = editMode && isSameDay(date, new Date());
     var control = '';
 
     if (resting) {
@@ -896,19 +935,29 @@
       '</button>';
     }
 
-    return '<article class="habit' + (done && !resting ? ' is-done' : '') + '" style="--tint:' + tint + '"' +
-      (date && isSameDay(date, new Date()) ? ' draggable="true" data-drag="' + habit.id + '"' : '') + '>' +
+    if (editing) {
+      control = '<button class="tile-remove" type="button" data-act="removeHabit" data-id="' + habit.id + '" aria-label="Убрать «' + esc(habit.name) + '» из списка">−</button>';
+    }
+
+    return '<article class="habit' + (done && !resting ? ' is-done' : '') + (editing ? ' is-editing' : '') +
+      '" style="--tint:' + tint + '" data-tile="' + habit.id + '"' +
+      (editing ? ' draggable="true" data-drag="' + habit.id + '"' : '') + '>' +
       '<div class="habit__top">' +
-        '<button class="habit__main" type="button" data-act="habit" data-id="' + habit.id + '">' +
+        '<div class="habit__main" role="button" tabindex="0" data-act="habit" data-id="' + habit.id + '">' +
           '<span class="badge">' + esc(habit.emoji) + '</span>' +
           '<span class="habit__titles"><strong>' + esc(habit.name) + '</strong>' +
           '<small class="habit__sub' + (done ? ' is-accent' : '') + '">' + esc(subtitle(habit, date)) + '</small></span>' +
-        '</button>' +
+        '</div>' +
+        (editing ? '<span class="habit__grip">' +
+          '<button type="button" data-act="move" data-id="' + habit.id + '" data-delta="-1" aria-label="Выше">▲</button>' +
+          '<button type="button" data-act="move" data-id="' + habit.id + '" data-delta="1" aria-label="Ниже">▼</button>' +
+        '</span>' : '') +
         control +
       '</div>' +
-      '<label class="note-line"><span>заметка</span>' +
-        '<textarea rows="1" data-habit-note="' + habit.id + '" placeholder="Короткая заметка">' + esc(habitNote(habit, date)) + '</textarea>' +
-      '</label>' +
+      (editing ? '' :
+        '<label class="note-line"><span>заметка</span>' +
+          '<textarea rows="1" data-habit-note="' + habit.id + '" placeholder="Короткая заметка">' + esc(habitNote(habit, date)) + '</textarea>' +
+        '</label>') +
     '</article>';
   }
 
@@ -1808,6 +1857,9 @@
   }
 
   function render() {
+    // Правка плиток живёт только на «Сегодня».
+    if (route.name !== 'today' && editMode) editMode = false;
+
     els.screen.innerHTML = screenHtml();
     els.title.textContent = titleForRoute();
     els.eyebrow.textContent = eyebrowForRoute();
@@ -1843,6 +1895,9 @@
   // ---- редактор привычки
 
   function openHabitEditor(id) {
+    // Правка плиток — только про порядок и удаление: в редактор так не попадаем.
+    if (editMode) return;
+
     var existing = id ? state.habits.filter(function (item) { return item.id === id; })[0] : null;
     var draft = existing
       ? JSON.parse(JSON.stringify(existing))
@@ -2430,11 +2485,35 @@
     var target = event.target.closest ? event.target.closest('[data-act]') : null;
     if (!target) return;
 
+    if (suppressClick) {
+      suppressClick = false;
+      event.preventDefault();
+      return;
+    }
+
     var act = target.dataset.act;
     var now = new Date();
 
     if (act === 'open') {
       openView(target.dataset.view, target.dataset);
+      return;
+    }
+
+    if (act === 'editDone') {
+      editMode = false;
+      haptic();
+      render();
+      return;
+    }
+
+    if (act === 'removeHabit') {
+      var victim = state.habits.filter(function (item) { return item.id === target.dataset.id; })[0];
+      if (victim) removeHabit(victim);
+      return;
+    }
+
+    if (act === 'move') {
+      moveTile(target.dataset.id, Number(target.dataset.delta));
       return;
     }
 
@@ -2462,6 +2541,7 @@
     }
 
     if (act === 'habit') {
+      if (editMode) return;
       go({ name: 'habit', id: target.dataset.id });
       return;
     }
@@ -2761,13 +2841,87 @@
     refreshEditor();
   }
 
-  // ---- перетаскивание в списке «Сегодня»
+  // ---- перетаскивание и правка плиток «Сегодня»
 
   var dragId = null;
+
+  /// Долгое нажатие на плитку включает режим правки: перестановка и удаление.
+  function onPressStart(event) {
+    var tile = event.target.closest ? event.target.closest('[data-tile]') : null;
+    if (!tile || editMode) return;
+    if (event.target.closest('[data-act="toggle"],[data-act="step"],[data-act="timer"],[data-act="removeHabit"],.note-line')) return;
+    if (!isSameDay(fromKey(route.day) || new Date(), new Date())) return;
+    if (route.name !== 'today') return;
+
+    pressStart = { x: event.clientX || 0, y: event.clientY || 0 };
+    clearTimeout(pressTimer);
+    pressTimer = setTimeout(function () {
+      pressTimer = 0;
+      pressStart = null;
+      editMode = true;
+      suppressClick = true;
+      setTimeout(function () { suppressClick = false; }, 500);
+      haptic();
+      render();
+      toast('Правка плиток: тяни за ручку, минус убирает');
+    }, 480);
+  }
+
+  function onPressMove(event) {
+    if (!pressTimer || !pressStart) return;
+    var dx = Math.abs((event.clientX || 0) - pressStart.x);
+    var dy = Math.abs((event.clientY || 0) - pressStart.y);
+    if (dx > 10 || dy > 10) {
+      clearTimeout(pressTimer);
+      pressTimer = 0;
+      pressStart = null;
+    }
+  }
+
+  function onPressEnd() {
+    if (!pressTimer) return;
+    clearTimeout(pressTimer);
+    pressTimer = 0;
+    pressStart = null;
+  }
+
+  /// Сдвинуть плитку вверх или вниз внутри её группы.
+  function moveTile(id, delta) {
+    var habit = state.habits.filter(function (item) { return item.id === id; })[0];
+    if (!habit) return;
+
+    var ordered = state.habits.slice().sort(function (a, b) { return a.order - b.order; });
+    var from = ordered.findIndex(function (item) { return item.id === id; });
+    if (from < 0) return;
+
+    var step = delta >= 0 ? 1 : -1;
+    var to = from + step;
+    for (var guard = 0; guard < ordered.length; guard += 1) {
+      if (to < 0 || to >= ordered.length) return;
+      if (partOf(ordered[to]) === partOf(habit)) break;
+      to += step;
+    }
+    if (to < 0 || to >= ordered.length) return;
+
+    var item = ordered.splice(from, 1)[0];
+    ordered.splice(to, 0, item);
+    ordered.forEach(function (entry, index) {
+      entry.order = index;
+      entry.updatedAt = new Date().toISOString();
+    });
+
+    saveNow();
+    haptic();
+    render();
+  }
 
   function onDragStart(event) {
     var card = event.target.closest ? event.target.closest('[data-drag]') : null;
     if (!card) return;
+    if (event.target.closest('.note-line')) {
+      event.preventDefault();
+      return;
+    }
     dragId = card.dataset.drag;
     if (event.dataTransfer) {
       event.dataTransfer.setData('text/plain', dragId);
@@ -2900,6 +3054,15 @@
     els.screen.addEventListener('dragstart', onDragStart);
     els.screen.addEventListener('dragover', onDragOver);
     els.screen.addEventListener('drop', onDrop);
+    els.screen.addEventListener('pointerdown', onPressStart);
+    els.screen.addEventListener('pointermove', onPressMove);
+    els.screen.addEventListener('pointerup', onPressEnd);
+    els.screen.addEventListener('pointercancel', onPressEnd);
+    els.screen.addEventListener('contextmenu', function (event) {
+      // Долгое нажатие на телефоне не должно открывать меню браузера.
+      var tile = event.target.closest ? event.target.closest('[data-tile]') : null;
+      if (tile && editMode) event.preventDefault();
+    });
 
     window.addEventListener('beforeinstallprompt', function (event) {
       event.preventDefault();
@@ -2989,7 +3152,7 @@
     var checkUpdateButton = document.getElementById('checkUpdateBtn');
     if (checkUpdateButton) {
       checkUpdateButton.addEventListener('click', function () {
-        Haptics.tap();
+        haptic();
         checkUpdate(true);
       });
     }
