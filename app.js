@@ -975,7 +975,7 @@
       var day = progress(date);
       var alpha = day.scheduled ? 0.14 + 0.66 * (day.done / day.scheduled) : 0;
       var style = alpha
-        ? 'background:rgba(255,138,61,' + alpha.toFixed(2) + ');color:' + (alpha > 0.6 ? '#180f07' : 'var(--text)')
+        ? 'background:rgba(255,164,100,' + alpha.toFixed(2) + ');color:' + (alpha > 0.6 ? '#180f07' : 'var(--text)')
         : '';
       cells += '<button class="heatmap__cell' + (isSameDay(date, today) ? ' is-today' : '') + '" type="button" ' +
         'data-act="open" data-view="day" data-day="' + key(date) + '" style="' + style + '" ' +
@@ -1593,7 +1593,7 @@
       var done = isDone(habit, date);
       var style = isFuture(date) || !runs(habit, date) || isResting(habit, date)
         ? ''
-        : 'background:rgba(255,138,61,' + (0.14 + 0.66 * share).toFixed(2) + ');color:' + (share > 0.6 ? '#180f07' : 'var(--text)');
+        : 'background:rgba(255,164,100,' + (0.14 + 0.66 * share).toFixed(2) + ');color:' + (share > 0.6 ? '#180f07' : 'var(--text)');
       cells += '<button class="heatmap__cell' + (isSameDay(date, new Date()) ? ' is-today' : '') + '" type="button" ' +
         'data-act="open" data-view="day" data-day="' + key(date) + '" style="' + style + '" ' +
         'aria-label="' + esc(header(date)) + (done ? ', сделано' : '') + '">' + number + '</button>';
@@ -2364,7 +2364,7 @@
 
     document.documentElement.setAttribute('data-theme', resolved);
     var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', resolved === 'light' ? '#FBF7F1' : '#0B0A09');
+    if (meta) meta.setAttribute('content', resolved === 'light' ? '#FDFAF6' : '#0D0C0B');
 
     document.querySelectorAll('#themeSeg [data-theme-value]').forEach(function (button) {
       button.classList.toggle('is-active', button.dataset.themeValue === theme);

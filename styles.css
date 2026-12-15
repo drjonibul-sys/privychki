@@ -1,31 +1,31 @@
 /* Привычки дня — палитра и компоненты, как в нативном приложении. */
 
 :root {
-  --accent: #ff8a3d;
-  --accent-warm: #ffc145;
+  --accent: #ffa164;
+  --accent-warm: #ffcd6a;
   --on-accent: #180f07;
   --radius: 22px;
   --radius-sm: 14px;
 }
 
 html[data-theme='dark'] {
-  --bg: #0b0a09;
-  --surface: #151310;
-  --raised: #1f1b16;
-  --border: #413a31;
-  --text: #f6efe7;
-  --muted: #b4a99c;
+  --bg: #0d0c0b;
+  --surface: #191712;
+  --raised: #25201a;
+  --border: #4e453b;
+  --text: #f8f2ec;
+  --muted: #c7bdb2;
   --danger: #ff5c7a;
   --shadow: rgba(0, 0, 0, 0.45);
 }
 
 html[data-theme='light'] {
-  --bg: #fbf7f1;
+  --bg: #fdfaf6;
   --surface: #ffffff;
-  --raised: #f2eadd;
-  --border: #d3c5b2;
-  --text: #1e1710;
-  --muted: #615649;
+  --raised: #f6f0e6;
+  --border: #c3b4a0;
+  --text: #17110b;
+  --muted: #574d42;
   --danger: #d7375a;
   --shadow: rgba(30, 23, 16, 0.12);
 }
@@ -233,7 +233,7 @@ button { font-family: inherit; }
   display: grid;
   place-items: center;
   border-radius: 13px;
-  background: rgba(255, 138, 61, 0.14);
+  background: rgba(255, 164, 100, 0.14);
   color: var(--accent);
   font-size: 17px;
 }
@@ -461,7 +461,7 @@ button { font-family: inherit; }
   text-align: center;
 }
 
-.btn--primary { border-color: transparent; background: var(--accent); color: var(--on-accent); box-shadow: 0 10px 24px rgba(255, 138, 61, 0.28); }
+.btn--primary { border-color: transparent; background: var(--accent); color: var(--on-accent); box-shadow: 0 10px 24px rgba(255, 164, 100, 0.28); }
 .btn--danger { border-color: transparent; background: color-mix(in srgb, var(--danger) 16%, transparent); color: var(--danger); }
 .btn--ghost { background: var(--raised); }
 .btn--wide { width: 100%; }
@@ -601,7 +601,7 @@ button { font-family: inherit; }
   cursor: pointer;
 }
 
-.emoji-row button.is-active { border-color: var(--accent); background: rgba(255, 138, 61, 0.18); }
+.emoji-row button.is-active { border-color: var(--accent); background: rgba(255, 164, 100, 0.18); }
 
 .palette { display: flex; gap: 10px; flex-wrap: wrap; }
 
@@ -755,11 +755,11 @@ button { font-family: inherit; }
 
 .result strong { font-size: 15px; font-weight: 600; }
 .result small { font-size: 12.5px; line-height: 1.4; color: var(--muted); }
-.result mark { background: rgba(255, 138, 61, 0.25); color: var(--accent); border-radius: 4px; padding: 0 2px; }
+.result mark { background: rgba(255, 164, 100, 0.25); color: var(--accent); border-radius: 4px; padding: 0 2px; }
 
 .set-card { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface); }
 .set-card__head { display: flex; align-items: center; gap: 11px; }
-.set-card__emoji { flex: none; width: 42px; height: 42px; display: grid; place-items: center; border-radius: 13px; background: rgba(255, 138, 61, 0.14); font-size: 19px; }
+.set-card__emoji { flex: none; width: 42px; height: 42px; display: grid; place-items: center; border-radius: 13px; background: rgba(255, 164, 100, 0.14); font-size: 19px; }
 .set-card__titles { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .set-card__titles strong { font-size: 16.5px; font-weight: 600; }
 .set-card__titles small { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
