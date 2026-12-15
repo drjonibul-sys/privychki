@@ -66,7 +66,7 @@
   var installed = false;
   var notifyFired = {};
   var notifyTimer = 0;
-  var appVersion = 3;
+  var appVersion = '0.5.0';
   var appUpdate = null;
   var updateSkipped = false;
 
@@ -636,32 +636,64 @@
 
   // ---- проверка обновления
 
-  function checkUpdate() {
-    if (updateSkipped) return;
+  function compareVersions(a, b) {
+    var left = String(a).split('.');
+    var right = String(b).split('.');
+    var size = Math.max(left.length, right.length);
+
+    for (var index = 0; index < size; index += 1) {
+      var x = parseInt(left[index] || '0', 10) || 0;
+      var y = parseInt(right[index] || '0', 10) || 0;
+      if (x > y) return 1;
+      if (x < y) return -1;
+    }
+
+    return 0;
+  }
+
+  function updateStatus(text) {
+    var label = document.getElementById('updateStatus');
+    if (label) label.textContent = text || '';
+  }
+
+  function checkUpdate(manual) {
+    if (manual) updateStatus('Проверяем…');
+    if (updateSkipped && !manual) return;
+    if (manual) updateSkipped = false;
 
     fetch('./version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (response) {
       return response.ok ? response.json() : null;
     }).then(function (data) {
-      if (!data || typeof data.version !== 'number') return;
+      if (!data || !data.version) {
+        if (manual) updateStatus('Не удалось проверить');
+        return;
+      }
 
-      if (data.version <= appVersion) {
+      var remote = String(data.version);
+
+      if (compareVersions(remote, appVersion) <= 0) {
         if (appUpdate) {
           appUpdate = null;
           render();
         }
+        if (manual) updateStatus('Обновлений нет · ver.' + appVersion);
+        if (manual) toast('Обновлений нет');
         return;
       }
 
-      if (appUpdate && appUpdate.version === data.version) return;
-      appUpdate = { version: data.version, updatedAt: data.updatedAt || '' };
+      appUpdate = { version: remote, updatedAt: data.updatedAt || '' };
+      if (manual) updateStatus('Доступна версия ver.' + remote);
       render();
-    }).catch(function () {});
+      toast('Доступна версия ver.' + remote);
+    }).catch(function () {
+      if (manual) updateStatus('Не удалось проверить');
+    });
   }
 
   function updateCard() {
     return '<div class="card">' +
       '<div class="label">ОБНОВЛЕНИЕ</div>' +
-      '<p class="hint">Вышла версия ' + appUpdate.version + '. Обновить сейчас или позже?</p>' +
+      '<p class="hint">Вышла версия ver.' + appUpdate.version + '. Обновить сейчас или позже?</p>' +
       '<div class="button-row">' +
         '<button class="btn btn--primary" type="button" data-act="updateNow">Обновить сейчас</button>' +
         '<button class="btn btn--ghost" type="button" data-act="updateLater">Позже</button>' +
@@ -2954,6 +2986,14 @@
       go({ name: 'sets' });
     });
 
+    var checkUpdateButton = document.getElementById('checkUpdateBtn');
+    if (checkUpdateButton) {
+      checkUpdateButton.addEventListener('click', function () {
+        Haptics.tap();
+        checkUpdate(true);
+      });
+    }
+
     document.getElementById('exportBtn').addEventListener('click', exportData);
     document.getElementById('csvBtn').addEventListener('click', exportCSV);
 
@@ -3005,6 +3045,10 @@
     var notify = document.getElementById('notifyToggle');
     if (notify) notify.checked = !!settings.notifyOn;
     notifyStatus();
+
+    var version = document.getElementById('versionText');
+    if (version) version.textContent = 'ver.' + appVersion;
+    updateStatus('');
 
     status('');
   }
