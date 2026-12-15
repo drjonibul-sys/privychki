@@ -59,7 +59,13 @@
   var cmpRightWeek = startOfWeek(new Date());
   var cmpLeftHabit = null;
   var cmpRightHabit = null;
+  var cmpLeftDay = addDays(new Date(), -1);
+  var cmpRightDay = new Date();
   var editor = null;
+  var installEvent = null;
+  var installed = false;
+  var notifyFired = {};
+  var notifyTimer = 0;
 
   // ---- состояние и файл
 
@@ -73,7 +79,7 @@
       running: {},
       ownSets: [],
       dayFilter: 'all',
-      settings: { theme: 'dark', weekStart: 'monday', vacationUntil: '', seeded: false }
+      settings: { theme: 'dark', weekStart: 'monday', vacationUntil: '', seeded: false, notifyOn: false }
     };
   }
 
@@ -98,8 +104,9 @@
     var settings = saved.settings || {};
     if (['dark', 'light', 'system'].indexOf(settings.theme) >= 0) fresh.settings.theme = settings.theme;
     if (settings.weekStart === 'sunday' || settings.weekStart === 'monday') fresh.settings.weekStart = settings.weekStart;
-    if (typeof settings.vacationUntil === 'string') fresh.settings.vacationUntil = settings.vacationUntil;
+    if (typeof settings.vacationUntil === 'string') fresh.settings.vacationUntil = settings.vacationUntil.slice(0, 10);
     fresh.settings.seeded = !!settings.seeded;
+    fresh.settings.notifyOn = !!settings.notifyOn;
 
     return fresh;
   }
@@ -110,7 +117,7 @@
     var fallbackTarget = type === 'count' ? 8 : type === 'timer' ? 20 : 1;
     var days = Array.isArray(raw.days) ? raw.days.filter(inRange) : [];
     var rest = Array.isArray(raw.restDays) ? raw.restDays.filter(inRange) : [];
-    var custom = raw.customTargets && typeof raw.customTargets === 'object' ? {} : null;
+    var custom = raw.customTargets && typeof raw.customTargets === 'object' ? raw.customTargets : null;
 
     if (!custom) {
       custom = {};
@@ -138,7 +145,7 @@
       order: Number(raw.order) || 0,
       reminder: raw.reminder || '',
       reminderText: raw.reminderText || '',
-      pausedUntil: raw.pausedUntil || '',
+      pausedUntil: raw.pausedUntil ? String(raw.pausedUntil).slice(0, 10) : '',
       usesDailyTargets: !!raw.usesDailyTargets,
       customTargets: custom,
       updatedAt: raw.updatedAt || new Date().toISOString()
@@ -601,6 +608,29 @@
     return '<button type="button" data-act="' + action + '"' + (disabled ? ' disabled' : '') + ' aria-label="' + esc(label) + '">‹</button>';
   }
 
+  // ---- установка на экран Домой
+
+  function isStandalone() {
+    if (installed) return true;
+    if (navigator.standalone) return true;
+    return window.matchMedia && window.matchMedia('(display-mode: standalone)').matches;
+  }
+
+  function installCard() {
+    if (installEvent) {
+      return '<button class="quiet" type="button" data-act="install">' +
+        '<span class="accent">Установить на экран Домой</span>' +
+        '<span>Открывается без адресной строки и работает офлайн</span>' +
+        '<span class="chev">›</span>' +
+      '</button>';
+    }
+
+    return '<div class="quiet">' +
+      '<span class="accent">Установить на экран Домой</span>' +
+      '<span>В Safari: «Поделиться» → «На экран Домой»</span>' +
+    '</div>';
+  }
+
   // ---- экран «Сегодня»
 
   function todayScreen() {
@@ -621,6 +651,10 @@
       '</div>',
       'hero'
     ));
+
+    if (!isStandalone()) {
+      parts.push(installCard());
+    }
 
     parts.push(weekRow(now));
 
@@ -838,6 +872,7 @@
     parts.push(linkCard('⇄', 'Сравнение месяцев', 'Два месяца рядом', 'cmpMonth'));
     parts.push(linkCard('⇅', 'Сравнение недель', 'Две недели рядом', 'cmpWeek'));
     parts.push(linkCard('⇆', 'Сравнение привычек', 'Две привычки рядом', 'cmpHabit'));
+    parts.push(linkCard('⇄', 'Сравнение дней', 'Два дня рядом: проценты и отметки', 'cmpDay'));
     parts.push(linkCard('⌕', 'Поиск', 'Заметки и названия привычек', 'search'));
     parts.push(linkCard('▤', 'Наборы привычек', 'Готовые наборы и свой', 'sets'));
 
@@ -1279,6 +1314,52 @@
     '</div>';
   }
 
+  // ---- сравнение дней
+
+  function compareDayView() {
+    var left = startOfDay(fromKey(route.left) || cmpLeftDay);
+    var right = startOfDay(fromKey(route.right) || cmpRightDay);
+    var a = progress(left);
+    var b = progress(right);
+    var difference = b.percent - a.percent;
+
+    function column(date, day, side) {
+      var canForward = date < startOfDay(new Date());
+      return '<div class="compare-column">' +
+        '<div class="compare-column__head">' +
+          '<button type="button" data-act="cmpDay" data-side="' + side + '" data-delta="-1" aria-label="Прошлый день">‹</button>' +
+          '<span class="compare-column__title">' + esc(capitalized(header(date))) + '</span>' +
+          '<button type="button" data-act="cmpDay" data-side="' + side + '" data-delta="1" aria-label="Следующий день"' + (canForward ? '' : ' disabled') + '>›</button>' +
+        '</div>' +
+        '<div class="compare-column__percent" style="color:' + (side === 'right' ? 'var(--accent)' : 'var(--muted)') + '">' + day.percent + '%</div>' +
+        bar(day.percent, side === 'right' ? 'var(--accent)' : 'var(--muted)') +
+        '<small>' + (day.scheduled ? day.done + ' из ' + day.scheduled : 'нет дней') + '</small>' +
+      '</div>';
+    }
+
+    var habits = activeHabits().map(function (habit) {
+      var doneA = isDone(habit, left);
+      var doneB = isDone(habit, right);
+      return '<div class="row"><span class="row__name">' + esc(habit.emoji + ' ' + habit.name) + '</span>' +
+        '<span class="row__value' + (doneA ? ' is-accent' : '') + '">' + (doneA ? '✓' : '—') + '</span>' +
+        '<span class="row__value' + (doneB ? ' is-accent' : '') + '">' + (doneB ? '✓' : '—') + '</span></div>';
+    }).join('');
+
+    return '<div class="compare-columns">' + column(left, a, 'left') + column(right, b, 'right') + '</div>' +
+      card(label('РАЗНИЦА') +
+        '<div class="hero-panel"><span class="big' + (difference < 0 ? ' big--warm' : '') + '">' +
+        (difference > 0 ? '+' : '') + difference + '%</span><span class="small">' +
+        esc(capitalized(header(right))) + ' против ' + esc(capitalized(header(left))) + '</span></div>' +
+        '<p class="hint">' + esc(differenceText(difference, 'в том дне')) + '</p>') +
+      card('<div class="columns-head">' + label('ПРИВЫЧКИ') +
+        '<span>' + esc(shortDate(left)) + '</span><span>' + esc(shortDate(right)) + '</span></div>' +
+        (habits || '<p class="hint">Привычек пока нет.</p>'));
+  }
+
+  function shortDate(date) {
+    return date.getDate() + ' ' + MONTHS[date.getMonth()];
+  }
+
   // ---- поиск
 
   function searchView() {
@@ -1597,6 +1678,7 @@
     if (route.name === 'cmpMonth') return compareMonthView();
     if (route.name === 'cmpWeek') return compareWeekView();
     if (route.name === 'cmpHabit') return compareHabitView();
+    if (route.name === 'cmpDay') return compareDayView();
     if (route.name === 'search') return searchView();
     if (route.name === 'sets') return setsView();
     if (route.name === 'stats') return statsScreen();
@@ -1616,6 +1698,7 @@
     if (route.name === 'cmpMonth') return 'Сравнение месяцев';
     if (route.name === 'cmpWeek') return 'Сравнение недель';
     if (route.name === 'cmpHabit') return 'Сравнение привычек';
+    if (route.name === 'cmpDay') return 'Сравнение дней';
     if (route.name === 'search') return 'Поиск';
     if (route.name === 'sets') return 'Наборы привычек';
     if (route.name === 'stats') return 'Статистика';
@@ -1997,25 +2080,162 @@
         return;
       }
 
-      if (Array.isArray(saved.habits)) state.habits = saved.habits.map(normalizeHabit);
-      if (saved.log && typeof saved.log === 'object') state.log = saved.log;
-      if (saved.notes && typeof saved.notes === 'object') state.notes = saved.notes;
-      if (saved.habitNotes && typeof saved.habitNotes === 'object') state.habitNotes = saved.habitNotes;
-      if (saved.running && typeof saved.running === 'object') state.running = saved.running;
-      if (Array.isArray(saved.ownSets)) state.ownSets = saved.ownSets;
-      if (saved.settings && typeof saved.settings === 'object') {
-        if (['dark', 'light', 'system'].indexOf(saved.settings.theme) >= 0) state.settings.theme = saved.settings.theme;
-        if (saved.settings.weekStart === 'sunday' || saved.settings.weekStart === 'monday') state.settings.weekStart = saved.settings.weekStart;
-        if (typeof saved.settings.vacationUntil === 'string') state.settings.vacationUntil = saved.settings.vacationUntil;
-      }
-      state.settings.seeded = true;
-
+      mergeImport(adaptImport(saved));
       saveNow();
       applyTheme();
+      fillSettings();
       render();
       status('Данные загружены');
     };
     reader.readAsText(file);
+  }
+
+  /// Копия может быть и из веб-версии, и из нативного приложения.
+  function adaptImport(raw) {
+    var result = {
+      habits: Array.isArray(raw.habits) ? raw.habits.map(normalizeHabit) : [],
+      log: raw.log && typeof raw.log === 'object' ? raw.log : {},
+      notes: {},
+      habitNotes: {},
+      running: raw.running && typeof raw.running === 'object' ? raw.running : {},
+      ownSets: Array.isArray(raw.ownSets) ? raw.ownSets.map(normalizeSet) : [],
+      settings: {},
+      dayFilter: ['all', 'remaining', 'done'].indexOf(raw.dayFilter) >= 0 ? raw.dayFilter : ''
+    };
+
+    var notes = raw.notes || {};
+    Object.keys(notes).forEach(function (dayKey) {
+      var note = notes[dayKey];
+      var text = typeof note === 'string' ? note : note && note.text ? String(note.text) : '';
+      if (!text.trim()) return;
+
+      var stamp = '';
+      if (raw.noteUpdatedAt && raw.noteUpdatedAt[dayKey]) stamp = raw.noteUpdatedAt[dayKey];
+      if (!stamp && note && note.updatedAt) stamp = note.updatedAt;
+      if (!stamp) stamp = new Date().toISOString();
+
+      result.notes[dayKey] = { text: text, updatedAt: stamp };
+    });
+
+    var habitNotes = raw.habitNotes || {};
+    Object.keys(habitNotes).forEach(function (dayKey) {
+      var day = habitNotes[dayKey] || {};
+      var clean = {};
+      Object.keys(day).forEach(function (habitId) {
+        var note = day[habitId];
+        if (!note) return;
+        var text = typeof note === 'string' ? note : String(note.text || '');
+        if (!text.trim()) return;
+        clean[habitId] = { text: text, updatedAt: (note && note.updatedAt) || new Date().toISOString() };
+      });
+      if (Object.keys(clean).length) result.habitNotes[dayKey] = clean;
+    });
+
+    var settings = raw.settings || {};
+    if (['dark', 'light', 'system'].indexOf(settings.theme) >= 0) result.settings.theme = settings.theme;
+    if (settings.weekStart === 'sunday' || settings.weekStart === 'monday') result.settings.weekStart = settings.weekStart;
+    if (typeof settings.vacationUntil === 'string') result.settings.vacationUntil = settings.vacationUntil.slice(0, 10);
+    if (typeof settings.notifyOn === 'boolean') result.settings.notifyOn = settings.notifyOn;
+
+    return result;
+  }
+
+  function normalizeSet(raw) {
+    raw = raw || {};
+    var title = String(raw.title || '').trim() || 'Свой набор';
+    var habits = (Array.isArray(raw.habits) ? raw.habits : []).map(function (blueprint) {
+      var type = ['check', 'count', 'timer'].indexOf(blueprint.type) >= 0 ? blueprint.type : 'check';
+      var days = Array.isArray(blueprint.days) ? blueprint.days.filter(inRange) : [];
+      return {
+        name: String(blueprint.name || '').trim() || 'Привычка',
+        emoji: blueprint.emoji || '🎯',
+        type: type,
+        target: Math.max(1, Math.round(Number(blueprint.target) || (type === 'count' ? 8 : type === 'timer' ? 20 : 1))),
+        unit: blueprint.unit || (type === 'timer' ? 'минут' : 'раз'),
+        colorHex: blueprint.colorHex || '#FF8A3D',
+        days: days.length ? days : ALL_DAYS.slice()
+      };
+    });
+
+    return {
+      id: raw.id || 'own-' + Date.now().toString(36),
+      title: title,
+      emoji: raw.emoji || '⭐',
+      habits: habits
+    };
+  }
+
+  /// Привычки не задваиваются по названию: записи переносятся на ту же привычку.
+  function mergeImport(saved) {
+    var map = {};
+
+    saved.habits.forEach(function (habit) {
+      var existing = state.habits.filter(function (item) {
+        return item.name.toLowerCase() === habit.name.toLowerCase();
+      })[0];
+
+      if (existing) {
+        map[habit.id] = existing.id;
+        return;
+      }
+
+      habit.order = state.habits.reduce(function (max, item) { return Math.max(max, item.order); }, -1) + 1;
+      state.habits.push(habit);
+      map[habit.id] = habit.id;
+    });
+
+    Object.keys(saved.log).forEach(function (dayKey) {
+      var incoming = saved.log[dayKey] || {};
+      var day = state.log[dayKey] || {};
+
+      Object.keys(incoming).forEach(function (habitId) {
+        var targetId = map[habitId] || habitId;
+        var exists = state.habits.some(function (item) { return item.id === targetId; });
+        if (!exists) return;
+        day[targetId] = incoming[habitId];
+      });
+
+      if (Object.keys(day).length) state.log[dayKey] = day;
+    });
+
+    Object.keys(saved.notes).forEach(function (dayKey) {
+      var current = state.notes[dayKey];
+      var incoming = saved.notes[dayKey];
+      if (!current || (incoming.updatedAt || '') > (current.updatedAt || '')) {
+        state.notes[dayKey] = incoming;
+      }
+    });
+
+    Object.keys(saved.habitNotes).forEach(function (dayKey) {
+      var incoming = saved.habitNotes[dayKey] || {};
+      var day = state.habitNotes[dayKey] || {};
+
+      Object.keys(incoming).forEach(function (habitId) {
+        day[map[habitId] || habitId] = incoming[habitId];
+      });
+
+      state.habitNotes[dayKey] = day;
+    });
+
+    Object.keys(saved.running).forEach(function (habitId) {
+      state.running[map[habitId] || habitId] = saved.running[habitId];
+    });
+
+    saved.ownSets.forEach(function (set) {
+      if (!set.habits.length) return;
+      var exists = state.ownSets.some(function (item) {
+        return item.title.toLowerCase() === set.title.toLowerCase();
+      });
+      if (!exists) state.ownSets.push(set);
+    });
+
+    if (saved.settings.theme) state.settings.theme = saved.settings.theme;
+    if (saved.settings.weekStart) state.settings.weekStart = saved.settings.weekStart;
+    if (typeof saved.settings.vacationUntil === 'string') state.settings.vacationUntil = saved.settings.vacationUntil;
+    if (typeof saved.settings.notifyOn === 'boolean') state.settings.notifyOn = saved.settings.notifyOn;
+    if (saved.dayFilter) state.dayFilter = saved.dayFilter;
+
+    state.settings.seeded = true;
   }
 
   function exportCSV() {
@@ -2202,6 +2422,25 @@
       return;
     }
 
+    if (act === 'cmpDay') {
+      if (target.dataset.side === 'left') {
+        cmpLeftDay = addDays(cmpLeftDay, Number(target.dataset.delta));
+      } else {
+        cmpRightDay = addDays(cmpRightDay, Number(target.dataset.delta));
+      }
+      go({ name: 'cmpDay', left: key(cmpLeftDay), right: key(cmpRightDay) }, true);
+      return;
+    }
+
+    if (act === 'install') {
+      if (installEvent) {
+        installEvent.prompt();
+        installEvent = null;
+        render();
+      }
+      return;
+    }
+
     if (act === 'habitMonth') {
       var base = startOfMonth(fromKey(route.month) || new Date());
       var habitMonth = shiftMonth(base, Number(target.dataset.delta));
@@ -2263,6 +2502,10 @@
     }
     if (view === 'cmpHabit') {
       go({ name: 'cmpHabit' });
+      return;
+    }
+    if (view === 'cmpDay') {
+      go({ name: 'cmpDay', left: key(cmpLeftDay), right: key(cmpRightDay) });
       return;
     }
     if (view === 'search') {
@@ -2452,6 +2695,63 @@
     render();
   }
 
+  // ---- напоминания в вебе
+
+  function notifyStatus() {
+    var label = document.getElementById('notifyStatus');
+    if (!label) return;
+
+    if (!('Notification' in window)) {
+      label.textContent = 'Этот браузер не умеет уведомления.';
+      return;
+    }
+
+    if (Notification.permission === 'granted') {
+      label.textContent = state.settings.notifyOn
+        ? 'Разрешение есть — напоминания приходят, пока приложение открыто.'
+        : 'Разрешение есть — включи переключатель.';
+      return;
+    }
+
+    if (Notification.permission === 'denied') {
+      label.textContent = 'Уведомления запрещены в настройках браузера.';
+      return;
+    }
+
+    label.textContent = 'Разрешение спросим при включении.';
+  }
+
+  function checkReminders() {
+    if (!state.settings.notifyOn) return;
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+
+    var now = new Date();
+    if (isVacation(now)) return;
+
+    var stamp = pad(now.getHours()) + ':' + pad(now.getMinutes());
+    var dayKey = key(now);
+
+    activeHabits().forEach(function (habit) {
+      if (!habit.reminder || habit.reminder !== stamp) return;
+      if (!runs(habit, now) || isResting(habit, now)) return;
+
+      var firedKey = dayKey + ' ' + stamp;
+      if (notifyFired[habit.id] === firedKey) return;
+      notifyFired[habit.id] = firedKey;
+
+      try {
+        new Notification(habit.emoji + ' ' + habit.name, {
+          body: habit.reminderText || 'Пора отметить — сделано?',
+          tag: 'habit-' + habit.id
+        });
+      } catch (e) {}
+    });
+
+    Object.keys(notifyFired).forEach(function (id) {
+      if (notifyFired[id].slice(0, 10) !== dayKey) delete notifyFired[id];
+    });
+  }
+
   // ---- запуск
 
   function bindChrome() {
@@ -2491,6 +2791,49 @@
     els.screen.addEventListener('dragstart', onDragStart);
     els.screen.addEventListener('dragover', onDragOver);
     els.screen.addEventListener('drop', onDrop);
+
+    window.addEventListener('beforeinstallprompt', function (event) {
+      event.preventDefault();
+      installEvent = event;
+      render();
+    });
+
+    window.addEventListener('appinstalled', function () {
+      installEvent = null;
+      installed = true;
+      render();
+    });
+
+    var notifyToggle = document.getElementById('notifyToggle');
+    if (notifyToggle) {
+      notifyToggle.addEventListener('change', function (event) {
+        var isOn = event.target.checked;
+        state.settings.notifyOn = isOn;
+        saveNow();
+
+        if (!isOn) {
+          notifyStatus();
+          return;
+        }
+
+        if (!('Notification' in window)) {
+          state.settings.notifyOn = false;
+          event.target.checked = false;
+          saveNow();
+          notifyStatus();
+          toast('Браузер не умеет уведомления');
+          return;
+        }
+
+        Notification.requestPermission().then(function (permission) {
+          state.settings.notifyOn = permission === 'granted';
+          event.target.checked = state.settings.notifyOn;
+          saveNow();
+          notifyStatus();
+          toast(permission === 'granted' ? 'Напоминания включены' : 'Уведомления запрещены');
+        });
+      });
+    }
 
     els.habitBody.addEventListener('click', onEditorClick);
     els.habitBody.addEventListener('change', onEditorChange);
@@ -2581,6 +2924,11 @@
     toggle.checked = !!settings.vacationUntil;
     row.hidden = !settings.vacationUntil;
     date.value = settings.vacationUntil || key(addDays(new Date(), 6));
+
+    var notify = document.getElementById('notifyToggle');
+    if (notify) notify.checked = !!settings.notifyOn;
+    notifyStatus();
+
     status('');
   }
 
@@ -2596,8 +2944,16 @@
 
     window.addEventListener('beforeunload', saveNow);
     document.addEventListener('visibilitychange', function () {
-      if (document.visibilityState === 'hidden') saveNow();
+      if (document.visibilityState === 'hidden') {
+        saveNow();
+      } else {
+        render();
+        checkReminders();
+      }
     });
+
+    setInterval(checkReminders, 30000);
+    checkReminders();
 
     setInterval(function () {
       var ids = Object.keys(state.running);
