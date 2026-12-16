@@ -34,6 +34,8 @@
     habitDialog: document.getElementById('habitDialog'),
     habitBody: document.getElementById('habitBody'),
     habitTitle: document.getElementById('habitTitle'),
+    archiveBtn: document.getElementById('archiveBtn'),
+    deleteHabitBtn: document.getElementById('deleteHabitBtn'),
     confirm: document.getElementById('confirmDialog'),
     confirmTitle: document.getElementById('confirmTitle'),
     confirmText: document.getElementById('confirmText'),
@@ -65,7 +67,7 @@
   var installed = false;
   var notifyFired = {};
   var notifyTimer = 0;
-  var appVersion = '0.6.8';
+  var appVersion = '0.6.9';
   var appUpdate = '';
   var deferredUpdate = '';
   var updateCheck = null;
@@ -2082,7 +2084,6 @@
       }
     });
 
-    bindScreen();
   }
 
   function go(next, replace) {
