@@ -67,7 +67,7 @@
   var installed = false;
   var notifyFired = {};
   var notifyTimer = 0;
-  var appVersion = '0.7.0';
+  var appVersion = '0.7.1';
   var appUpdate = '';
   var deferredUpdate = '';
   var updateCheck = null;
@@ -1380,32 +1380,7 @@
   // ---- экран «Статистика»
 
   function statsScreen() {
-    var parts = [];
-
-    parts.push(linkCard('▦', 'Итоги недели', 'Закрыто, серии и сравнение с прошлой', 'week'));
-    parts.push(linkCard('▣', 'Итоги месяца', 'Процент, лучший день и недели', 'month'));
-    parts.push(linkCard('◫', 'Итоги года', 'Месяцы, процент и лучший месяц', 'year'));
-    parts.push(linkCard('🏆', 'Рекорды', 'Лучшие серии, дни и неделя', 'records'));
-    parts.push(linkCard('⇄', 'Сравнение месяцев', 'Два месяца рядом', 'cmpMonth'));
-    parts.push(linkCard('⇅', 'Сравнение недель', 'Две недели рядом', 'cmpWeek'));
-    parts.push(linkCard('⇆', 'Сравнение привычек', 'Две привычки рядом', 'cmpHabit'));
-    parts.push(linkCard('⇄', 'Сравнение дней', 'Два дня рядом: проценты и отметки', 'cmpDay'));
-    parts.push(linkCard('⌕', 'Поиск', 'Заметки и названия привычек', 'search'));
-    parts.push(linkCard('▤', 'Наборы привычек', 'Готовые наборы и свой', 'sets'));
-
-    parts.push(monthHeatmapCard());
-    parts.push(streakCard());
-    parts.push(rangeCard());
-
-    return parts.join('');
-  }
-
-  function linkCard(icon, title, text, view) {
-    return '<button class="link-row" type="button" data-act="open" data-view="' + view + '">' +
-      '<span class="link-row__icon">' + icon + '</span>' +
-      '<span class="link-row__text"><strong>' + esc(title) + '</strong><small>' + esc(text) + '</small></span>' +
-      '<span class="chev">›</span>' +
-    '</button>';
+    return monthHeatmapCard() + streakCard() + rangeCard();
   }
 
   function monthHeatmapCard() {
@@ -2226,7 +2201,7 @@
 
   function eyebrowForRoute() {
     if (route.name === 'today') return 'привычки дня';
-    if (route.name === 'stats') return 'итоги и рекорды';
+    if (route.name === 'stats') return 'календарь · серия · промежутки';
     return 'привычки дня · назад';
   }
 
@@ -2237,7 +2212,7 @@
     els.screen.innerHTML = screenHtml();
     els.title.textContent = titleForRoute();
     els.eyebrow.textContent = eyebrowForRoute();
-    els.back.hidden = stack.length === 0;
+    els.back.hidden = route.name === 'today' || (stack.length === 0 && route.name !== 'stats');
     // Правка плиток: подсказка с «Готово» закреплена над вкладками,
     // поэтому списку оставляем место снизу.
     document.body.classList.toggle('is-editing', editMode);
@@ -2262,8 +2237,13 @@
   }
 
   function back() {
-    if (!stack.length) return;
-    route = stack.pop();
+    if (route.name === 'stats') {
+      route = { name: 'today' };
+      stack = [];
+    } else {
+      if (!stack.length) return;
+      route = stack.pop();
+    }
     render();
     window.scrollTo(0, 0);
   }
