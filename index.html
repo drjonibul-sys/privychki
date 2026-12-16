@@ -11,8 +11,8 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Привычки" />
-  <meta name="app-version" content="0.7.1" />
-  <link rel="stylesheet" href="./styles.css?v=0.7.1" />
+  <meta name="app-version" content="0.7.3" />
+  <link rel="stylesheet" href="./styles.css?v=0.7.3" />
     <link rel="icon" type="image/png" href="favicon.png">
     <link rel="apple-touch-icon" href="apple-touch-icon.png">
 </head>
@@ -50,6 +50,10 @@
       <button class="tab" type="button" data-tab="stats">
         <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20V12"></path><path d="M12 20V5"></path><path d="M19 20v-5"></path></svg>
         <span>Статистика</span>
+      </button>
+      <button class="tab" type="button" data-tab="future" aria-label="План на будущее">
+        <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="3"></rect><path d="M8 3v4"></path><path d="M16 3v4"></path><path d="M3.5 10h17"></path><path d="M12 13v4"></path><path d="M10 15h4"></path></svg>
+        <span>План</span>
       </button>
     </nav>
   </div>
@@ -117,7 +121,7 @@
 
       <div class="field">
         <div class="label">ОБНОВЛЕНИЯ</div>
-        <p class="hint" id="versionText">ver.0.7.1</p>
+        <p class="hint" id="versionText">ver.0.7.3</p>
         <button class="btn btn--ghost" type="button" id="checkUpdateBtn">Проверить обновление</button>
         <p class="status" id="updateStatus" role="status"></p>
         <div class="button-row update-actions" id="updateSettingsActions" hidden>
@@ -165,6 +169,6 @@
 
   <noscript><p class="noscript">Для привычек дня нужен включённый JavaScript.</p></noscript>
 
-  <script src="./app.js?v=0.7.1"></script>
+  <script src="./app.js?v=0.7.3"></script>
 </body>
 </html>

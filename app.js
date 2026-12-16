@@ -62,12 +62,15 @@
   var cmpRightHabit = null;
   var cmpLeftDay = addDays(new Date(), -1);
   var cmpRightDay = new Date();
+  var futureMode = 'day';
+  var futureDate = startOfDay(new Date());
+  var futureMonth = startOfMonth(new Date());
   var editor = null;
   var installEvent = null;
   var installed = false;
   var notifyFired = {};
   var notifyTimer = 0;
-  var appVersion = '0.7.1';
+  var appVersion = '0.7.3';
   var appUpdate = '';
   var deferredUpdate = '';
   var updateCheck = null;
@@ -96,6 +99,7 @@
       habitNotes: {},
       running: {},
       ownSets: [],
+      futurePlans: {},
       dayFilter: 'all',
       settings: { theme: 'dark', weekStart: 'monday', vacationUntil: '', seeded: false, notifyOn: false }
     };
@@ -117,6 +121,9 @@
     if (saved.habitNotes && typeof saved.habitNotes === 'object') fresh.habitNotes = saved.habitNotes;
     if (saved.running && typeof saved.running === 'object') fresh.running = saved.running;
     if (Array.isArray(saved.ownSets)) fresh.ownSets = saved.ownSets;
+    if (saved.futurePlans && typeof saved.futurePlans === 'object') {
+      fresh.futurePlans = normalizeFuturePlans(saved.futurePlans);
+    }
     if (['all', 'remaining', 'done'].indexOf(saved.dayFilter) >= 0) fresh.dayFilter = saved.dayFilter;
 
     var settings = saved.settings || {};
@@ -180,6 +187,23 @@
 
   function inRange(value) {
     return typeof value === 'number' && value >= 0 && value <= 6 && value === Math.floor(value);
+  }
+
+  function normalizeFuturePlans(raw) {
+    var result = {};
+    if (!raw || typeof raw !== 'object') return result;
+    Object.keys(raw).forEach(function (dayKey) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dayKey)) return;
+      var list = Array.isArray(raw[dayKey]) ? raw[dayKey] : [];
+      var items = list.map(function (item) {
+        return {
+          id: (item && item.id) || ('f' + uid()),
+          title: String((item && item.title) || '').trim()
+        };
+      }).filter(function (item) { return item.title; });
+      if (items.length) result[dayKey] = items;
+    });
+    return result;
   }
 
   function save() {
@@ -609,6 +633,57 @@
 
     autoClosePlan(habit, date);
     save();
+  }
+
+  // ---- план на будущее: свои дела по дням
+
+  function futureItems(date) {
+    return state.futurePlans[key(date)] || [];
+  }
+
+  function futureCount(date) {
+    return futureItems(date).length;
+  }
+
+  function futureAdd(date, title) {
+    var text = String(title || '').trim();
+    if (!text) return false;
+    if (startOfDay(date).getTime() < startOfDay(new Date()).getTime()) return false;
+    var dayKey = key(date);
+    var list = state.futurePlans[dayKey] || [];
+    list.push({ id: 'f' + uid(), title: text });
+    state.futurePlans[dayKey] = list;
+    save();
+    return true;
+  }
+
+  function futureRename(date, id, title) {
+    var dayKey = key(date);
+    var list = state.futurePlans[dayKey];
+    if (!list) return;
+    var item = list.filter(function (entry) { return entry.id === id; })[0];
+    if (!item) return;
+    item.title = String(title || '');
+    save();
+  }
+
+  function futureRemove(date, id) {
+    var dayKey = key(date);
+    var list = state.futurePlans[dayKey];
+    if (!list) return;
+    var next = list.filter(function (entry) { return entry.id !== id; });
+    if (next.length) {
+      state.futurePlans[dayKey] = next;
+    } else {
+      delete state.futurePlans[dayKey];
+    }
+    save();
+  }
+
+  function futureRangeCount(from, to) {
+    var count = 0;
+    daysBetween(from, to).forEach(function (date) { count += futureCount(date); });
+    return count;
   }
 
   function toggle(habit, date) {
@@ -2160,6 +2235,246 @@
     '</article>';
   }
 
+  // ---- экран «План на будущее»
+
+  function futureDayLabel(date) {
+    var today = startOfDay(new Date());
+    if (isSameDay(date, today)) return 'Сегодня, ' + header(date);
+    if (isSameDay(date, addDays(today, 1))) return 'Завтра, ' + header(date);
+    return capitalized(header(date));
+  }
+
+  function futureShortDate(date) {
+    var today = startOfDay(new Date());
+    if (isSameDay(date, today)) return 'Сегодня';
+    if (isSameDay(date, addDays(today, 1))) return 'Завтра';
+    return SHORT[weekdayIndex(date)] + ', ' + date.getDate() + ' ' + MONTHS[date.getMonth()];
+  }
+
+  function futureScopeTitle() {
+    if (futureMode === 'week') return capitalized(weekTitle(startOfWeek(futureDate)));
+    if (futureMode === 'month') return monthTitle(futureMonth);
+    return futureDayLabel(futureDate);
+  }
+
+  function futureScopeCount() {
+    if (futureMode === 'week') {
+      var start = startOfWeek(futureDate);
+      return futureRangeCount(start, addDays(start, 6));
+    }
+    if (futureMode === 'month') {
+      var first = startOfMonth(futureMonth);
+      return futureRangeCount(first, addDays(first, daysInMonth(first) - 1));
+    }
+    return futureCount(futureDate);
+  }
+
+  function futureHeaderCard() {
+    var modes = [
+      ['day', 'День'],
+      ['week', 'Неделя'],
+      ['month', 'Месяц']
+    ];
+    var count = futureScopeCount();
+
+    return card(
+      label('ПЛАН НА БУДУЩЕЕ') +
+      '<div class="future-head"><div class="future-head__title">' + esc(futureScopeTitle()) + '</div>' +
+      '<div class="hint">' + count + ' ' + plural(count, 'дело', 'дела', 'дел') + ' в плане</div></div>' +
+      '<div class="seg" role="group" aria-label="Вид плана">' +
+        modes.map(function (item) {
+          return '<button class="seg__btn' + (futureMode === item[0] ? ' is-active' : '') + '" type="button" ' +
+            'data-act="futureMode" data-mode="' + item[0] + '" aria-pressed="' + (futureMode === item[0] ? 'true' : 'false') + '">' +
+            item[1] + '</button>';
+        }).join('') +
+      '</div>'
+    );
+  }
+
+  function futureCalendarCard() {
+    var start = startOfMonth(futureMonth);
+    var today = startOfDay(new Date());
+    var count = daysInMonth(start);
+    var canPrev = start.getTime() > startOfMonth(today).getTime();
+    var cells = '';
+
+    orderedShort().forEach(function (day) {
+      cells += '<div class="future-cal__weekday">' + day + '</div>';
+    });
+
+    for (var blank = 0; blank < position(start); blank += 1) {
+      cells += '<div class="future-cal__cell is-empty"></div>';
+    }
+
+    for (var number = 1; number <= count; number += 1) {
+      var date = addDays(start, number - 1);
+      var past = date.getTime() < today.getTime();
+      var planned = futureCount(date);
+      var selected = isSameDay(date, futureDate);
+      var classes = 'future-cal__cell' +
+        (isSameDay(date, today) ? ' is-today' : '') +
+        (selected ? ' is-selected' : '') +
+        (past ? ' is-past' : '') +
+        (planned ? ' has-plan' : '');
+      var aria = header(date) + (planned ? ', ' + planned + ' ' + plural(planned, 'дело', 'дела', 'дел') : '');
+
+      cells += '<button class="' + classes + '" type="button" data-act="futurePick" data-day="' + key(date) + '"' +
+        (past ? ' disabled' : '') + ' aria-label="' + esc(aria) + '"' +
+        (selected ? ' aria-pressed="true"' : ' aria-pressed="false"') + '>' +
+        '<span>' + number + '</span>' +
+        (planned ? '<i class="future-cal__dot" aria-hidden="true"></i>' : '') +
+      '</button>';
+    }
+
+    return card(
+      '<div class="nav-row">' +
+        '<div><div class="label">КАЛЕНДАРЬ</div><div class="nav-row__title">' + esc(monthTitle(start)) + '</div></div>' +
+        '<button type="button" data-act="futureMonthNav" data-delta="-1" aria-label="Предыдущий месяц"' + (canPrev ? '' : ' disabled') + '>‹</button>' +
+        '<button type="button" data-act="futureMonthNav" data-delta="1" aria-label="Следующий месяц">›</button>' +
+      '</div>' +
+      '<div class="future-cal">' + cells + '</div>' +
+      '<p class="hint">Точка — в этот день есть дела. Нажми день, чтобы запланировать.</p>'
+    );
+  }
+
+  function futureAddRow(date, placeholder) {
+    return '<div class="future__add-row">' +
+      '<input class="future__new" type="text" data-future-new="' + key(date) + '" ' +
+        'placeholder="' + esc(placeholder || 'Что запланировать?') + '" ' +
+        'aria-label="Новое дело на ' + esc(header(date)) + '">' +
+      '<button class="future__add-btn" type="button" data-act="futureAdd" data-date="' + key(date) + '" aria-label="Добавить дело">＋</button>' +
+    '</div>';
+  }
+
+  function futureEditRows(date) {
+    var items = futureItems(date);
+    if (!items.length) {
+      return '<p class="plan-empty">Пока ничего не запланировано.</p>';
+    }
+
+    return items.map(function (item) {
+      return '<div class="future__row">' +
+        '<input class="future__input" type="text" data-future-title="' + esc(item.id) + '" data-date="' + key(date) + '" ' +
+          'value="' + esc(item.title) + '" placeholder="Дело" aria-label="Дело на ' + esc(header(date)) + '">' +
+        '<button class="future__remove" type="button" data-act="futureRemove" data-id="' + esc(item.id) + '" data-date="' + key(date) + '" ' +
+          'aria-label="Убрать дело «' + esc(item.title || 'Новое дело') + '»">−</button>' +
+      '</div>';
+    }).join('');
+  }
+
+  function futureStaticRows(date) {
+    var items = futureItems(date);
+    if (!items.length) return '';
+
+    return items.map(function (item) {
+      return '<div class="future__row future__row--static">' +
+        '<span class="future__text">' + esc(item.title || 'Новое дело') + '</span>' +
+        '<button class="future__remove" type="button" data-act="futureRemove" data-id="' + esc(item.id) + '" data-date="' + key(date) + '" ' +
+          'aria-label="Убрать дело «' + esc(item.title || 'Новое дело') + '»">−</button>' +
+      '</div>';
+    }).join('');
+  }
+
+  function futureDayCard(date) {
+    var count = futureCount(date);
+    return card(
+      '<div class="future-day__head"><div class="label">ДЕНЬ</div>' +
+      '<span class="chip">' + count + ' ' + plural(count, 'дело', 'дела', 'дел') + '</span></div>' +
+      '<div class="future-list">' + futureEditRows(date) + '</div>' +
+      futureAddRow(date) +
+      '<p class="hint">Дела на этот день сохраняются в файле и видны на всех устройствах через копию.</p>'
+    );
+  }
+
+  function futureWeekCard() {
+    var today = startOfDay(new Date());
+    var start = startOfWeek(futureDate);
+    var canPrev = start.getTime() > startOfWeek(today).getTime();
+    var blocks = '';
+
+    for (var index = 0; index < 7; index += 1) {
+      var date = addDays(start, index);
+      var past = date.getTime() < today.getTime();
+      var count = futureCount(date);
+      blocks += '<section class="future-day-block' + (past ? ' is-past' : '') + '">' +
+        '<button class="future-day-block__head" type="button" data-act="futureOpenDay" data-day="' + key(date) + '" ' +
+          'aria-label="Открыть ' + esc(header(date)) + '">' +
+          '<strong>' + esc(futureShortDate(date)) + '</strong>' +
+          '<span class="chip">' + count + '</span>' +
+        '</button>' +
+        (count
+          ? '<div class="future-list">' + futureStaticRows(date) + '</div>'
+          : '<p class="hint future-day-block__empty">' + (past ? 'День прошёл' : 'Свободно — можно запланировать') + '</p>') +
+        (!past ? futureAddRow(date, 'Дело на этот день') : '') +
+      '</section>';
+    }
+
+    return card(
+      label('НЕДЕЛЯ') +
+      '<div class="nav-row">' +
+        '<button type="button" data-act="futureWeekNav" data-delta="-1" aria-label="Прошлая неделя"' + (canPrev ? '' : ' disabled') + '>‹</button>' +
+        '<div class="nav-row__title">' + esc(capitalized(weekTitle(start))) + '</div>' +
+        '<button type="button" data-act="futureWeekNav" data-delta="1" aria-label="Следующая неделя">›</button>' +
+      '</div>' +
+      blocks
+    );
+  }
+
+  function futureMonthCard() {
+    var today = startOfDay(new Date());
+    var start = startOfMonth(futureMonth);
+    var count = daysInMonth(start);
+    var total = futureRangeCount(start, addDays(start, count - 1));
+    var blocks = '';
+
+    for (var number = 1; number <= count; number += 1) {
+      var date = addDays(start, number - 1);
+      if (date.getTime() < today.getTime()) continue;
+      var planned = futureCount(date);
+      if (!planned) continue;
+      blocks += '<section class="future-month-day">' +
+        '<button class="future-day-block__head" type="button" data-act="futureOpenDay" data-day="' + key(date) + '" ' +
+          'aria-label="Открыть ' + esc(header(date)) + '">' +
+          '<strong>' + esc(futureShortDate(date)) + '</strong>' +
+          '<span class="chip">' + planned + '</span>' +
+        '</button>' +
+        '<div class="future-list">' + futureEditRows(date) + '</div>' +
+      '</section>';
+    }
+
+    if (!blocks) {
+      blocks = '<p class="plan-empty">В этом месяце пока ничего не запланировано — выбери день в календаре и добавь дело.</p>';
+    }
+
+    return card(
+      '<div class="future-day__head"><div class="label">МЕСЯЦ</div>' +
+      '<span class="chip">' + total + ' ' + plural(total, 'дело', 'дела', 'дел') + '</span></div>' +
+      '<p class="hint">Выбранный день: ' + esc(futureDayLabel(futureDate)) + '</p>' +
+      futureAddRow(futureDate, 'Дело на выбранный день') +
+      blocks
+    );
+  }
+
+  function futureScreen() {
+    var today = startOfDay(new Date());
+    if (futureDate.getTime() < today.getTime()) futureDate = today;
+    if (futureMonth.getTime() < startOfMonth(today).getTime()) futureMonth = startOfMonth(today);
+
+    var parts = [];
+    parts.push(futureHeaderCard());
+    parts.push(futureCalendarCard());
+
+    if (futureMode === 'week') {
+      parts.push(futureWeekCard());
+    } else if (futureMode === 'month') {
+      parts.push(futureMonthCard());
+    } else {
+      parts.push(futureDayCard(futureDate));
+    }
+
+    return parts.join('');
+  }
+
   // ---- отрисовка маршрутов
 
   function screenHtml() {
@@ -2176,6 +2491,7 @@
     if (route.name === 'search') return searchView();
     if (route.name === 'sets') return setsView();
     if (route.name === 'stats') return statsScreen();
+    if (route.name === 'future') return futureScreen();
     return todayScreen();
   }
 
@@ -2196,12 +2512,14 @@
     if (route.name === 'search') return 'Поиск';
     if (route.name === 'sets') return 'Наборы привычек';
     if (route.name === 'stats') return 'Статистика';
+    if (route.name === 'future') return 'План на будущее';
     return 'Сегодня';
   }
 
   function eyebrowForRoute() {
     if (route.name === 'today') return 'привычки дня';
     if (route.name === 'stats') return 'календарь · серия · промежутки';
+    if (route.name === 'future') return 'календарь · день · неделя · месяц';
     return 'привычки дня · назад';
   }
 
@@ -2212,13 +2530,15 @@
     els.screen.innerHTML = screenHtml();
     els.title.textContent = titleForRoute();
     els.eyebrow.textContent = eyebrowForRoute();
-    els.back.hidden = route.name === 'today' || (stack.length === 0 && route.name !== 'stats');
+    els.back.hidden = route.name === 'today' || (stack.length === 0 && route.name !== 'stats' && route.name !== 'future');
     // Правка плиток: подсказка с «Готово» закреплена над вкладками,
     // поэтому списку оставляем место снизу.
     document.body.classList.toggle('is-editing', editMode);
 
     document.querySelectorAll('.tab').forEach(function (tab) {
-      var active = (route.name === 'today' || route.name === 'day' || route.name === 'habit') === (tab.dataset.tab === 'today');
+      var active = tab.dataset.tab === 'future'
+        ? route.name === 'future'
+        : (route.name === 'today' || route.name === 'day' || route.name === 'habit') === (tab.dataset.tab === 'today');
       tab.classList.toggle('is-active', active);
       if (active) {
         tab.setAttribute('aria-current', 'page');
@@ -2237,7 +2557,7 @@
   }
 
   function back() {
-    if (route.name === 'stats') {
+    if (route.name === 'stats' || route.name === 'future') {
       route = { name: 'today' };
       stack = [];
     } else {
@@ -2644,6 +2964,7 @@
       habitNotes: {},
       running: raw.running && typeof raw.running === 'object' ? raw.running : {},
       ownSets: Array.isArray(raw.ownSets) ? raw.ownSets.map(normalizeSet) : [],
+      futurePlans: normalizeFuturePlans(raw.futurePlans),
       settings: {},
       dayFilter: ['all', 'remaining', 'done'].indexOf(raw.dayFilter) >= 0 ? raw.dayFilter : ''
     };
@@ -2773,6 +3094,20 @@
       });
       if (!exists) state.ownSets.push(set);
     });
+
+    if (saved.futurePlans) {
+      Object.keys(saved.futurePlans).forEach(function (dayKey) {
+        var existing = state.futurePlans[dayKey] || [];
+        var titles = {};
+        existing.forEach(function (item) { titles[item.title.toLowerCase()] = true; });
+        saved.futurePlans[dayKey].forEach(function (item) {
+          if (!item.title || titles[item.title.toLowerCase()]) return;
+          existing.push(item);
+          titles[item.title.toLowerCase()] = true;
+        });
+        if (existing.length) state.futurePlans[dayKey] = existing;
+      });
+    }
 
     if (saved.settings.theme) state.settings.theme = saved.settings.theme;
     if (saved.settings.weekStart) state.settings.weekStart = saved.settings.weekStart;
@@ -3101,6 +3436,80 @@
       return;
     }
 
+    if (act === 'futureMode') {
+      futureMode = ['day', 'week', 'month'].indexOf(target.dataset.mode) >= 0 ? target.dataset.mode : 'day';
+      futureMonth = startOfMonth(futureDate);
+      render();
+      return;
+    }
+
+    if (act === 'futurePick') {
+      var pickedDate = fromKey(target.dataset.day);
+      if (!pickedDate || pickedDate.getTime() < startOfDay(now).getTime()) return;
+      futureDate = pickedDate;
+      futureMonth = startOfMonth(pickedDate);
+      render();
+      return;
+    }
+
+    if (act === 'futureMonthNav') {
+      var nextMonth = shiftMonth(futureMonth, Number(target.dataset.delta));
+      if (nextMonth.getTime() < startOfMonth(startOfDay(now)).getTime()) return;
+      futureMonth = nextMonth;
+      if (startOfMonth(futureDate).getTime() !== nextMonth.getTime()) {
+        futureDate = nextMonth.getTime() <= startOfMonth(startOfDay(now)).getTime() ? startOfDay(now) : nextMonth;
+      }
+      render();
+      return;
+    }
+
+    if (act === 'futureWeekNav') {
+      var weekStart = startOfWeek(futureDate);
+      var targetWeek = addDays(weekStart, 7 * Number(target.dataset.delta));
+      if (targetWeek.getTime() < startOfWeek(startOfDay(now)).getTime()) return;
+      futureDate = targetWeek.getTime() < startOfDay(now).getTime() ? startOfDay(now) : targetWeek;
+      futureMonth = startOfMonth(futureDate);
+      render();
+      return;
+    }
+
+    if (act === 'futureOpenDay') {
+      var openedDate = fromKey(target.dataset.day);
+      if (!openedDate) return;
+      futureDate = openedDate;
+      futureMonth = startOfMonth(openedDate);
+      futureMode = 'day';
+      render();
+      window.scrollTo(0, 0);
+      return;
+    }
+
+    if (act === 'futureAdd') {
+      var futureDateForAdd = fromKey(target.dataset.date);
+      var addRow = target.closest ? target.closest('.future__add-row') : null;
+      var newInput = addRow ? addRow.querySelector('.future__new') : null;
+      if (!futureDateForAdd || !newInput) return;
+      if (!futureAdd(futureDateForAdd, newInput.value)) {
+        if (!newInput.value.trim()) newInput.focus();
+        return;
+      }
+      newInput.value = '';
+      haptic();
+      render();
+      toast('Дело запланировано');
+      return;
+    }
+
+    if (act === 'futureRemove') {
+      var futureDateForRemove = fromKey(target.dataset.date);
+      if (!futureDateForRemove || !target.dataset.id) return;
+      futureRemove(futureDateForRemove, target.dataset.id);
+      haptic();
+      render();
+      toast('Дело убрано');
+      return;
+    }
+
     if (act === 'pick') {
       var pickedId = target.dataset.id;
       var at = picked.indexOf(pickedId);
@@ -3203,6 +3612,17 @@
       ownSetName = target.value;
       var saveButton = document.querySelector('[data-act="saveOwnSet"]');
       if (saveButton) saveButton.disabled = !ownSetName.trim() || !picked.length;
+      return;
+    }
+
+    if (target.dataset && target.dataset.futureTitle) {
+      var futureDateForTitle = fromKey(target.dataset.date) || new Date();
+      futureRename(futureDateForTitle, target.dataset.futureTitle, target.value);
+      var futureRow = target.closest('.future__row');
+      var futureRemoveButton = futureRow && futureRow.querySelector('.future__remove');
+      if (futureRemoveButton) {
+        futureRemoveButton.setAttribute('aria-label', 'Убрать дело «' + (target.value.trim() || 'Новое дело') + '»');
+      }
       return;
     }
 
@@ -3508,7 +3928,7 @@
     document.querySelectorAll('.tab').forEach(function (tab) {
       tab.addEventListener('click', function () {
         stack = [];
-        route = { name: tab.dataset.tab === 'today' ? 'today' : 'stats' };
+        route = { name: tab.dataset.tab || 'today' };
         render();
         window.scrollTo(0, 0);
       });
@@ -3529,6 +3949,13 @@
     });
 
     els.screen.addEventListener('click', onClick);
+    els.screen.addEventListener('keydown', function (event) {
+      if (event.key !== 'Enter' || !event.target.dataset || !event.target.dataset.futureNew) return;
+      event.preventDefault();
+      var row = event.target.closest('.future__add-row');
+      var button = row && row.querySelector('.future__add-btn');
+      if (button) button.click();
+    });
     els.screen.addEventListener('input', onInput);
     els.screen.addEventListener('change', onInput);
     els.screen.addEventListener('dragstart', onDragStart);

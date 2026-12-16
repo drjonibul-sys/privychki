@@ -111,6 +111,7 @@ button { font-family: inherit; }
   cursor: pointer;
 }
 
+.icon-btn[hidden] { display: none; }
 .icon-btn:active { transform: scale(0.96); }
 
 .screen {
@@ -1023,6 +1024,139 @@ body.is-editing .toast { bottom: calc(142px + env(safe-area-inset-bottom)); }
 .pick.is-picked i { border-color: transparent; background: var(--accent); color: var(--on-accent); }
 
 .empty { padding: 22px 16px; text-align: center; font-size: 13px; color: var(--muted); }
+
+/* План на будущее */
+
+.future-head { display: flex; flex-direction: column; gap: 3px; }
+.future-head__title { font-size: 20px; font-weight: 700; line-height: 1.25; }
+
+.future-cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; }
+.future-cal__weekday { text-align: center; font-size: 10px; font-weight: 600; color: var(--muted); }
+
+.future-cal__cell {
+  position: relative;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1.6px solid transparent;
+  border-radius: 10px;
+  background: var(--raised);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.future-cal__cell.is-empty { background: transparent; cursor: default; }
+.future-cal__cell.has-plan { background: rgba(255, 164, 100, 0.15); color: var(--accent); }
+.future-cal__cell.is-today { border-color: var(--accent); }
+.future-cal__cell.is-selected { border-color: transparent; background: var(--accent); color: var(--on-accent); }
+.future-cal__cell.is-past { opacity: 0.3; cursor: default; }
+.future-cal__cell:disabled { opacity: 0.3; }
+
+.future-cal__dot {
+  position: absolute;
+  left: 50%;
+  bottom: 4px;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.future-cal__cell.is-selected .future-cal__dot { background: var(--on-accent); }
+
+.future-day__head { display: flex; align-items: center; gap: 8px; }
+.future-day__head .label { flex: 1; }
+
+.future-list { display: flex; flex-direction: column; gap: 4px; }
+.future__row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+
+.future__input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 3px 2px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+}
+.future__input::placeholder { color: var(--muted); opacity: 0.8; }
+.future__input:focus-visible { border-bottom-color: var(--accent); outline: 2px solid rgba(255, 164, 100, 0.55); outline-offset: 2px; }
+
+.future__text { flex: 1; min-width: 0; font-size: 13.5px; line-height: 1.35; }
+
+.future__remove {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--raised);
+  color: var(--danger);
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.future__add-row { display: flex; align-items: center; gap: 8px; }
+
+.future__new {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--raised);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+}
+.future__new::placeholder { color: var(--muted); opacity: 0.75; }
+.future__new:focus { outline: none; border-color: var(--accent); }
+
+.future__add-btn {
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border: 0;
+  border-radius: 13px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 8px 18px rgba(255, 164, 100, 0.25);
+}
+.future__add-btn:active { transform: scale(0.97); }
+
+.future-day-block, .future-month-day { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
+.future-day-block:first-of-type { border-top: 0; padding-top: 0; }
+.future-day-block.is-past { opacity: 0.55; }
+
+.future-day-block__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.future-day-block__head strong { flex: 1; font-size: 14.5px; font-weight: 600; }
+.future-day-block__head .chip { flex: none; }
+.future-day-block__empty { padding: 0; }
 
 /* Вкладки */
 
