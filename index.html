@@ -11,7 +11,8 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Привычки" />
-  <link rel="stylesheet" href="./styles.css" />
+  <meta name="app-version" content="0.6.7" />
+  <link rel="stylesheet" href="./styles.css?v=0.6.7" />
     <link rel="icon" type="image/png" href="favicon.png">
     <link rel="apple-touch-icon" href="apple-touch-icon.png">
 </head>
@@ -29,6 +30,14 @@
           <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.1-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.56-1.1 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9a1.7 1.7 0 0 0 1.56 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"></path>
         </svg>
       </button>
+      <section class="card update-banner" id="updateBanner" aria-label="Обновление приложения" hidden>
+        <p class="update-banner__message" id="updateMessage" role="status"></p>
+        <p class="hint" id="updateBannerStatus" role="status"></p>
+        <div class="button-row">
+          <button class="btn btn--primary" type="button" id="bannerUpdateNow">Обновить сейчас</button>
+          <button class="btn btn--ghost" type="button" id="bannerUpdateLater">Позже</button>
+        </div>
+      </section>
     </header>
 
     <main class="screen" id="screen"></main>
@@ -108,9 +117,13 @@
 
       <div class="field">
         <div class="label">ОБНОВЛЕНИЯ</div>
-        <p class="hint" id="versionText">ver.0.6.6</p>
+        <p class="hint" id="versionText">ver.0.6.7</p>
         <button class="btn btn--ghost" type="button" id="checkUpdateBtn">Проверить обновление</button>
-        <p class="status" id="updateStatus"></p>
+        <p class="status" id="updateStatus" role="status"></p>
+        <div class="button-row update-actions" id="updateSettingsActions" hidden>
+          <button class="btn btn--primary" type="button" id="settingsUpdateNow">Обновить сейчас</button>
+          <button class="btn btn--ghost" type="button" id="settingsUpdateLater">Позже</button>
+        </div>
       </div>
 
       <div class="field">
@@ -152,6 +165,6 @@
 
   <noscript><p class="noscript">Для привычек дня нужен включённый JavaScript.</p></noscript>
 
-  <script src="./app.js"></script>
+  <script src="./app.js?v=0.6.7"></script>
 </body>
 </html>

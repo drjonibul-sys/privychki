@@ -1,36 +1,54 @@
-/* Офлайн-кеш приложения. Меняй CACHE при выпуске новой версии. */
-const CACHE = 'privychki-pwa-2026-06-05-14';
-
+/* Офлайн-сборка: новый кеш становится активным только после полной загрузки. */
+const VERSION = '0.6.7';
+const SCOPE = new URL(self.registration.scope);
+const CACHE_PREFIX = 'privychki-pwa:' + encodeURIComponent(SCOPE.pathname) + ':';
+const CACHE = CACHE_PREFIX + VERSION;
+const HOME_PATH = new URL('./index.html', SCOPE).pathname;
+const HOME = new URL('./index.html?v=' + VERSION, SCOPE).href;
+const STYLESHEET = new URL('./styles.css?v=' + VERSION, SCOPE).href;
+const SCRIPT = new URL('./app.js?v=' + VERSION, SCOPE).href;
 const ASSETS = [
-  './',
-  './index.html',
-  './styles.css',
-  './app.js',
-  './manifest.webmanifest',
-  './favicon.png',
-  './apple-touch-icon.png'
+  HOME,
+  STYLESHEET,
+  SCRIPT,
+  ...['manifest.webmanifest', 'favicon.png', 'apple-touch-icon.png']
+    .map((path) => new URL(path, SCOPE).href)
 ];
 
 self.addEventListener('install', (event) => {
-  self.skipWaiting();
-  event.waitUntil(
-    caches.open(CACHE).then((cache) => {
-      return Promise.all(
-        ASSETS.map((url) => cache.add(url).catch(() => null))
-      );
-    })
-  );
+  event.waitUntil((async () => {
+    // Не записываем неполную сборку: CDN может обновить файлы в разное время.
+    const responses = await Promise.all(ASSETS.map((url) => fetch(url, { cache: 'reload' })));
+    if (responses.some((response) => !response.ok || response.redirected)) {
+      throw new Error('Не удалось загрузить офлайн-сборку');
+    }
+    const [home, , script] = responses;
+    if (!(await home.clone().text()).includes('<meta name="app-version" content="' + VERSION + '"') ||
+        !(await script.clone().text()).includes("var appVersion = '" + VERSION + "';")) {
+      throw new Error('Версия приложения ещё не опубликована целиком');
+    }
+    const cache = await caches.open(CACHE);
+    await Promise.all(ASSETS.map((url, index) => cache.put(url, responses[index])));
+  })());
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys()
-      .then((keys) => Promise.all(keys.map((key) => {
-        if (key !== CACHE) return caches.delete(key);
-        return null;
-      })))
-      .then(() => self.clients.claim())
-  );
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE)
+      .map((key) => caches.delete(key)));
+    await self.clients.claim();
+  })());
+});
+
+self.addEventListener('message', (event) => {
+  const data = event.data;
+  if (!data) return;
+  if (data.type === 'GET_VERSION' && event.ports[0]) {
+    event.ports[0].postMessage(VERSION);
+  } else if (data.type === 'APPLY_UPDATE' && data.version === VERSION) {
+    event.waitUntil(self.skipWaiting());
+  }
 });
 
 self.addEventListener('fetch', (event) => {
@@ -38,36 +56,16 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
-  if (url.origin !== location.origin) return;
+  if (url.origin !== SCOPE.origin) return;
 
-  if (url.pathname.endsWith('/version.json')) {
-    event.respondWith(fetch(request, { cache: 'no-store' }));
-    return;
-  }
+  const isHome = request.mode === 'navigate' &&
+    (url.pathname === SCOPE.pathname || url.pathname === HOME_PATH);
+  const key = isHome ? HOME : url.href;
+  // version.json и запросы вне офлайн-сборки всегда идут в сеть.
+  if (!ASSETS.includes(key)) return;
 
-  event.respondWith(
-    caches.match(request, { ignoreSearch: true }).then((cached) => {
-      if (cached) {
-        fetch(request).then((response) => {
-          if (response && response.ok) {
-            caches.open(CACHE).then((cache) => cache.put(request, response.clone()));
-          }
-        }).catch(() => {});
-        return cached;
-      }
-
-      return fetch(request).then((response) => {
-        if (response && response.ok) {
-          const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put(request, copy));
-        }
-        return response;
-      }).catch(() => {
-        if (request.mode === 'navigate') {
-          return caches.match('./index.html', { ignoreSearch: true });
-        }
-        return new Response('', { status: 504, statusText: 'Офлайн' });
-      });
-    })
-  );
+  event.respondWith((async () => {
+    const cached = await (await caches.open(CACHE)).match(key);
+    return cached || fetch(request);
+  })());
 });

@@ -62,6 +62,7 @@ button { font-family: inherit; }
   top: 0;
   z-index: 20;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   padding: calc(10px + env(safe-area-inset-top)) 18px 12px;
@@ -70,6 +71,11 @@ button { font-family: inherit; }
 }
 
 .topbar__titles { flex: 1; min-width: 0; }
+
+.card.update-banner { flex: 0 0 100%; padding: 10px 12px; border-radius: var(--radius-sm); }
+.update-banner[hidden], .update-actions[hidden] { display: none; }
+.update-banner__message { margin: 0; color: var(--text); font-size: 13px; font-weight: 600; }
+.update-banner .btn { flex: 0 1 auto; }
 
 .eyebrow {
   font-size: 10.5px;

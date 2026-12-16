@@ -46,7 +46,6 @@
   var route = { name: 'today' };
   var stack = [];
   var saveTimer = 0;
-  var noteTimers = {};
   var searchQuery = '';
   var picked = [];
   var ownSetName = '';
@@ -66,9 +65,13 @@
   var installed = false;
   var notifyFired = {};
   var notifyTimer = 0;
-  var appVersion = '0.6.6';
-  var appUpdate = null;
-  var updateSkipped = false;
+  var appVersion = '0.6.7';
+  var appUpdate = '';
+  var deferredUpdate = '';
+  var updateCheck = null;
+  var updateInstalling = false;
+  var updateFeedback = '';
+  var workerRegistration = null;
   var editMode = false;
   var pressTimer = 0;
   var pressStart = null;
@@ -647,104 +650,187 @@
   // ---- проверка обновления
 
   function compareVersions(a, b) {
-    var left = String(a).split('.');
-    var right = String(b).split('.');
-    var size = Math.max(left.length, right.length);
-
-    for (var index = 0; index < size; index += 1) {
-      var x = parseInt(left[index] || '0', 10) || 0;
-      var y = parseInt(right[index] || '0', 10) || 0;
-      if (x > y) return 1;
-      if (x < y) return -1;
+    var left = a.split('.').map(Number);
+    var right = b.split('.').map(Number);
+    for (var index = 0; index < 3; index += 1) {
+      if (left[index] !== right[index]) return left[index] > right[index] ? 1 : -1;
     }
-
     return 0;
   }
 
-  function updateStatus(text) {
-    var label = document.getElementById('updateStatus');
-    if (label) label.textContent = text || '';
+  function syncUpdateUI() {
+    document.getElementById('checkUpdateBtn').disabled = !!(updateCheck && updateCheck.manual) || updateInstalling;
+    ['updateBanner', 'updateSettingsActions'].forEach(function (id) {
+      var element = document.getElementById(id);
+      if (element) element.hidden = !appUpdate;
+    });
+    ['settingsUpdateNow', 'bannerUpdateNow', 'settingsUpdateLater', 'bannerUpdateLater'].forEach(function (id) {
+      var element = document.getElementById(id);
+      if (element) element.disabled = updateInstalling || (!!updateCheck && id.endsWith('Now'));
+    });
+    var availability = appUpdate ? 'Доступна версия ver.' + appUpdate + '.' : '';
+    updateText('updateStatus', updateFeedback || availability);
+    updateText('updateBannerStatus', updateFeedback);
+    updateText('updateMessage', availability);
+  }
+
+  function updateText(id, text) {
+    var label = document.getElementById(id);
+    if (label && label.textContent !== text) label.textContent = text;
   }
 
   function checkUpdate(manual) {
-    if (manual) updateStatus('Проверяем…');
-    if (updateSkipped && !manual) return;
-    if (manual) updateSkipped = false;
+    if (updateInstalling) return;
+    if (updateCheck) {
+      // Ручная проверка может присоединиться к уже запущенной автоматической.
+      if (manual) {
+        updateCheck.manual = true;
+        updateFeedback = 'Проверяем…';
+        syncUpdateUI();
+      }
+      return updateCheck.result;
+    }
 
-    fetch('./version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (response) {
-      return response.ok ? response.json() : null;
+    var check = { manual: !!manual };
+    updateCheck = check;
+    if (manual) updateFeedback = 'Проверяем…';
+    syncUpdateUI();
+
+    var url = new URL('./version.json', document.baseURI);
+    url.searchParams.set('t', String(Date.now()));
+    var abort = new AbortController();
+    var deadline = setTimeout(function () { abort.abort(); }, 8000);
+    check.result = fetch(url, { cache: 'no-store', signal: abort.signal }).then(function (response) {
+      if (!response.ok) throw new Error('Не опубликована версия');
+      return response.json();
     }).then(function (data) {
-      if (!data || !data.version) {
-        if (manual) updateStatus('Не удалось проверить');
-        return;
+      var remote = data && data.version;
+      if (typeof remote !== 'string' || !/^(0|[1-9]\d{0,8})(\.(0|[1-9]\d{0,8})){2}$/.test(remote)) {
+        throw new Error('Некорректная версия');
       }
-
-      var remote = String(data.version);
-
-      if (compareVersions(remote, appVersion) <= 0) {
-        if (appUpdate) {
-          appUpdate = null;
-          render();
-        }
-        if (manual) {
-          // В репозитории может быть старее, чем в приложении: тогда видно, что сравнивать нечего.
-          updateStatus(compareVersions(remote, appVersion) < 0
-            ? 'Обновлений нет · в репозитории ver.' + remote + ', у тебя новее: ver.' + appVersion
-            : 'Обновлений нет · ver.' + appVersion);
-        }
-        if (manual) toast('Обновлений нет');
-        return;
+      var order = compareVersions(remote, appVersion);
+      if (check.manual) {
+        deferredUpdate = '';
+        updateFeedback = order < 0 ? 'На сайте ver.' + remote + ', у вас более новая версия.'
+          : order === 0 ? 'Установлена последняя версия ver.' + appVersion + '.' : '';
+      } else if (appUpdate !== remote || order <= 0) {
+        updateFeedback = '';
       }
-
-      appUpdate = { version: remote, updatedAt: data.updatedAt || '' };
-      if (manual) updateStatus('Доступна версия ver.' + remote);
-      render();
-      toast('Доступна версия ver.' + remote);
+      appUpdate = order > 0 && remote !== deferredUpdate ? remote : '';
     }).catch(function () {
-      if (manual) updateStatus('Не удалось проверить');
+      if (check.manual) updateFeedback = 'Не удалось проверить обновление. Проверьте подключение и попробуйте ещё раз.';
+    }).finally(function () {
+      clearTimeout(deadline);
+      updateCheck = null;
+      syncUpdateUI();
+    });
+    return check.result;
+  }
+
+  function deferUpdate() {
+    if (!appUpdate || updateInstalling) return;
+    deferredUpdate = appUpdate;
+    appUpdate = '';
+    updateFeedback = 'Напомним при следующем запуске.';
+    syncUpdateUI();
+  }
+
+  function workerVersion(worker) {
+    if (!worker) return Promise.resolve(null);
+    return new Promise(function (resolve) {
+      var channel = new MessageChannel();
+      function finish(version) {
+        clearTimeout(timer);
+        channel.port1.close();
+        resolve(version);
+      }
+      var timer = setTimeout(function () { finish(null); }, 1500);
+      channel.port1.onmessage = function (event) { finish(event.data); };
+      try { worker.postMessage({ type: 'GET_VERSION' }, [channel.port2]); }
+      catch (error) { finish(null); }
     });
   }
 
-  function updateCard() {
-    return '<div class="card">' +
-      '<div class="label">ОБНОВЛЕНИЕ</div>' +
-      '<p class="hint">Вышла версия ver.' + appUpdate.version + '. Обновить сейчас или позже?</p>' +
-      '<div class="button-row">' +
-        '<button class="btn btn--primary" type="button" data-act="updateNow">Обновить сейчас</button>' +
-        '<button class="btn btn--ghost" type="button" data-act="updateLater">Позже</button>' +
-      '</div>' +
-    '</div>';
+  function waitForWorker(worker, ready, eventName) {
+    return new Promise(function (resolve, reject) {
+      function finish(error) {
+        clearTimeout(timer);
+        worker.removeEventListener(eventName, changed);
+        if (error) reject(error);
+        else resolve();
+      }
+      function changed() {
+        if (ready()) finish();
+      }
+      var timer = setTimeout(function () { finish(new Error('Загрузка не завершилась')); }, 20000);
+      worker.addEventListener(eventName, changed);
+      changed();
+    });
   }
 
-  function updateNow() {
-    toast('Обновляем…');
-
-    // Перезапуск с меткой в адресе: так браузер не возьмёт старые файлы из своего кеша.
-    var reload = function () {
-      try {
-        var next = new URL(window.location.href);
-        next.searchParams.set('v', String(Date.now()));
-        window.location.replace(next.toString());
-      } catch (error) {
-        window.location.reload();
-      }
-    };
-
-    if (!('caches' in window)) {
-      reload();
-      return;
+  async function verifyPublishedPage(version, signal) {
+    var url = new URL('./index.html', document.baseURI);
+    url.searchParams.set('v', version);
+    var response = await fetch(url, { cache: 'reload', signal: signal });
+    if (!response.ok || !(await response.text()).includes('<meta name="app-version" content="' + version + '"')) {
+      throw new Error('Сборка ещё не готова');
     }
+  }
 
-    caches.keys().then(function (keys) {
-      return Promise.all(keys.map(function (name) { return caches.delete(name); }));
-    }).then(function () {
-      if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
-        return navigator.serviceWorker.getRegistrations();
+  async function applyWorkerUpdate(version, signal) {
+    var current = navigator.serviceWorker;
+    if (!current) return verifyPublishedPage(version, signal);
+    var registration = await workerRegistration;
+    if (!registration) {
+      if (current.controller) throw new Error('Не удалось найти офлайн-сборку');
+      return verifyPublishedPage(version, signal);
+    }
+    if (await workerVersion(current.controller || registration.active) === version) return;
+    var waiting = registration.waiting;
+    if (await workerVersion(waiting) !== version) {
+      if (!registration.installing) await registration.update();
+      var installing = registration.installing;
+      if (installing) {
+        await waitForWorker(installing, function () {
+          return installing.state !== 'installing';
+        }, 'statechange');
       }
-      return [];
-    }).then(function (list) {
-      return Promise.all((list || []).map(function (registration) { return registration.unregister(); }));
-    }).then(reload).catch(reload);
+      if (await workerVersion(current.controller) === version) return;
+      waiting = registration.waiting;
+      if (await workerVersion(waiting) !== version) throw new Error('Сборка ещё не готова');
+    }
+    if (signal.aborted) throw new Error('Загрузка не завершилась');
+    waiting.postMessage({ type: 'APPLY_UPDATE', version: version });
+    await waitForWorker(current, function () { return current.controller === waiting; }, 'controllerchange');
+  }
+
+  async function updateNow() {
+    if (!appUpdate || updateInstalling || updateCheck) return;
+    var version = appUpdate;
+    updateInstalling = true;
+    updateFeedback = 'Загружаем ver.' + version + '…';
+    syncUpdateUI();
+    var abort = new AbortController();
+    var timeout;
+    try {
+      await Promise.race([applyWorkerUpdate(version, abort.signal), new Promise(function (resolve, reject) {
+        timeout = setTimeout(function () {
+          abort.abort();
+          reject(new Error('Загрузка не завершилась'));
+        }, 25000);
+      })]);
+      saveNow();
+      var next = new URL(window.location.href);
+      next.searchParams.set('v', version);
+      if (next.href === window.location.href) window.location.reload();
+      else window.location.replace(next.href);
+    } catch (error) {
+      updateInstalling = false;
+      updateFeedback = 'Не удалось установить обновление. Попробуйте ещё раз.';
+      syncUpdateUI();
+    } finally {
+      clearTimeout(timeout);
+    }
   }
 
   // ---- экран «Сегодня»
@@ -770,10 +856,6 @@
 
     if (!isStandalone()) {
       parts.push(installCard());
-    }
-
-    if (appUpdate) {
-      parts.push(updateCard());
     }
 
     parts.push(weekRow(now));
@@ -2656,19 +2738,6 @@
       return;
     }
 
-    if (act === 'updateNow') {
-      updateNow();
-      return;
-    }
-
-    if (act === 'updateLater') {
-      updateSkipped = true;
-      appUpdate = null;
-      render();
-      toast('Обновим в следующий раз');
-      return;
-    }
-
     if (act === 'install') {
       if (installEvent) {
         installEvent.prompt();
@@ -2805,26 +2874,17 @@
       autoGrow(target);
       var habitId = target.dataset.habitNote;
       var habitDate = fromKey(route.day) || new Date();
-      var keyed = habitId + '@' + key(habitDate);
-      clearTimeout(noteTimers[keyed]);
-      noteTimers[keyed] = setTimeout(function () {
-        var habit = state.habits.filter(function (item) { return item.id === habitId; })[0];
-        if (!habit) return;
-        setHabitNote(habit, habitDate, target.value);
-      }, 400);
+      var habit = state.habits.filter(function (item) { return item.id === habitId; })[0];
+      if (habit) setHabitNote(habit, habitDate, target.value);
       return;
     }
 
     if (target.dataset && target.dataset.dayNote) {
       autoGrow(target);
       var noteDay = fromKey(target.dataset.dayNote) || new Date();
-      var noteKey = 'day@' + key(noteDay);
-      clearTimeout(noteTimers[noteKey]);
-      noteTimers[noteKey] = setTimeout(function () {
-        setDayNote(noteDay, target.value);
-        var stateLabel = target.parentElement.querySelector('.note__state');
-        if (stateLabel) stateLabel.textContent = target.value.trim() ? 'сохранено' : '';
-      }, 400);
+      setDayNote(noteDay, target.value);
+      var stateLabel = target.parentElement.querySelector('.note__state');
+      if (stateLabel) stateLabel.textContent = target.value.trim() ? 'сохранено' : '';
     }
   }
 
@@ -3196,13 +3256,19 @@
       go({ name: 'sets' });
     });
 
-    var checkUpdateButton = document.getElementById('checkUpdateBtn');
-    if (checkUpdateButton) {
-      checkUpdateButton.addEventListener('click', function () {
-        haptic();
-        checkUpdate(true);
-      });
-    }
+    document.getElementById('checkUpdateBtn').addEventListener('click', function () {
+      haptic();
+      checkUpdate(true);
+    });
+    // При переходе со старого кеша HTML может ещё не содержать эти кнопки.
+    ['settingsUpdateNow', 'bannerUpdateNow'].forEach(function (id) {
+      var button = document.getElementById(id);
+      if (button) button.addEventListener('click', updateNow);
+    });
+    ['settingsUpdateLater', 'bannerUpdateLater'].forEach(function (id) {
+      var button = document.getElementById(id);
+      if (button) button.addEventListener('click', deferUpdate);
+    });
 
     document.getElementById('exportBtn').addEventListener('click', exportData);
     document.getElementById('csvBtn').addEventListener('click', exportCSV);
@@ -3258,7 +3324,7 @@
 
     var version = document.getElementById('versionText');
     if (version) version.textContent = 'ver.' + appVersion;
-    updateStatus('');
+    syncUpdateUI();
 
     status('');
   }
@@ -3270,10 +3336,14 @@
     render();
 
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('./sw.js').catch(function () {});
+      workerRegistration = navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
+        .catch(function () { return null; });
     }
 
     window.addEventListener('beforeunload', saveNow);
+    window.addEventListener('online', function () {
+      if (document.visibilityState === 'visible') checkUpdate();
+    });
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'hidden') {
         saveNow();
@@ -3285,6 +3355,9 @@
     });
 
     setInterval(checkReminders, 30000);
+    setInterval(function () {
+      if (document.visibilityState === 'visible') checkUpdate();
+    }, 15 * 60 * 1000);
     checkReminders();
     checkUpdate();
 
