@@ -38,15 +38,6 @@
     confirmTitle: document.getElementById('confirmTitle'),
     confirmText: document.getElementById('confirmText'),
     confirmOk: document.getElementById('confirmOk'),
-    entry: document.getElementById('entryDialog'),
-    entryTitle: document.getElementById('entryTitle'),
-    entryProgress: document.getElementById('entryProgress'),
-    entryLabel: document.getElementById('entryLabel'),
-    entryInput: document.getElementById('entryInput'),
-    entryHint: document.getElementById('entryHint'),
-    entryOk: document.getElementById('entryOk'),
-    entryMinus: document.getElementById('entryMinus'),
-    entryPlus: document.getElementById('entryPlus'),
     toast: document.getElementById('toast'),
     settingsStatus: document.getElementById('settingsStatus')
   };
@@ -60,8 +51,6 @@
   var picked = [];
   var ownSetName = '';
   var confirmAction = null;
-  var entryHabit = null;
-  var entryDate = null;
   var monthStart = startOfMonth(new Date());
   var yearValue = new Date().getFullYear();
   var cmpLeftMonth = shiftMonth(startOfMonth(new Date()), -1);
@@ -77,7 +66,7 @@
   var installed = false;
   var notifyFired = {};
   var notifyTimer = 0;
-  var appVersion = '0.6.4';
+  var appVersion = '0.6.6';
   var appUpdate = null;
   var updateSkipped = false;
   var editMode = false;
@@ -979,9 +968,9 @@
         '</span>' : '') +
         control +
       '</div>' +
-      (!resting && !editing && habit.type !== 'check'
-        ? '<button class="entry-btn" type="button" data-act="entry" data-id="' + habit.id + '" data-date="' + key(date) + '">' +
-          '<span class="entry-btn__icon">✎</span> Отметить</button>'
+      (!resting && !editing && !done && habit.type !== 'check'
+        ? '<button class="entry-btn" type="button" data-act="complete" data-id="' + habit.id + '" data-date="' + key(date) + '" aria-label="Выполнить «' + esc(habit.name) + '»">' +
+          '<span class="entry-btn__icon">✓</span> Выполнить</button>'
         : '') +
       (editing ? '' :
         '<label class="note-line"><span>заметка</span>' +
@@ -2511,64 +2500,24 @@
     els.confirm.showModal();
   }
 
-  // ---- Отметить с вводом данных: счётчик и таймер
+  // ---- Выполнить: закрывает привычку как выполненную на этот день
 
-  function entryLimit(habit, date) {
-    return Math.max(1, Math.round(target(habit, date)));
-  }
-
-  function openEntry(habit, date) {
-    entryHabit = habit;
-    entryDate = date || new Date();
-    var timer = habit.type === 'timer';
-    var limit = entryLimit(habit, entryDate);
-    var minutes = 1;
-
-    if (timer) {
-      var left = Math.max(0, limit * 60 - value(habit, entryDate));
-      minutes = Math.max(1, Math.min(limit, Math.ceil(left / 60)));
-    }
-
-    els.entryTitle.textContent = habit.emoji + ' ' + habit.name;
-    els.entryProgress.textContent = header(entryDate) + ' · ' + subtitle(habit, entryDate);
-    els.entryLabel.textContent = 'СКОЛЬКО ' + String(habit.unit || '').toUpperCase();
-    els.entryInput.max = String(limit);
-    els.entryInput.value = String(timer ? minutes : Math.min(limit, Math.round(value(habit, entryDate))));
-    els.entryHint.textContent = timer
-      ? 'Впиши, сколько минут получилось, и нажми «Отметить». Таймер на плитке запускается как обычно.'
-      : 'Впиши, сколько получилось, и нажми «Отметить».';
-    els.entry.showModal();
-  }
-
-  function bumpEntry(delta) {
-    var limit = Math.max(1, Math.round(Number(els.entryInput.max) || 1));
-    var next = Math.max(0, Math.min(limit, Math.round(Number(els.entryInput.value) || 0) + delta));
-    els.entryInput.value = String(next);
-    haptic();
-  }
-
-  function entrySave() {
-    if (!entryHabit) return;
-    var habit = entryHabit;
-    var date = entryDate || new Date();
-    var limit = entryLimit(habit, date);
-    var number = Math.max(0, Math.min(limit, Math.round(Number(els.entryInput.value) || 0)));
+  function completeHabit(habit, date) {
+    var when = date || new Date();
+    var limit = Math.max(1, Math.round(target(habit, when)));
 
     if (habit.type === 'timer') {
       // Запущенный таймер сначала закрываем, чтобы его минуты не потерялись.
-      if (state.running[habit.id]) stopTimer(habit, date);
-      setValue(habit, date, Math.min(limit * 60, value(habit, date) + number * 60));
+      if (state.running[habit.id]) stopTimer(habit, when);
+      setValue(habit, when, limit * 60);
     } else {
-      setValue(habit, date, number);
+      setValue(habit, when, limit);
     }
 
     save();
-    els.entry.close();
-    entryHabit = null;
-    entryDate = null;
     haptic();
     render();
-    toast((isDone(habit, date) ? 'Отмечено: ' : 'Записано: ') + subtitle(habit, date));
+    toast('Выполнено · ' + subtitle(habit, when));
   }
 
   // ---- события
@@ -2616,10 +2565,10 @@
       return;
     }
 
-    if (act === 'entry') {
-      var entryItem = state.habits.filter(function (item) { return item.id === target.dataset.id; })[0];
-      if (!entryItem) return;
-      openEntry(entryItem, fromKey(target.dataset.date) || new Date());
+    if (act === 'complete') {
+      var completeItem = state.habits.filter(function (item) { return item.id === target.dataset.id; })[0];
+      if (!completeItem) return;
+      completeHabit(completeItem, fromKey(target.dataset.date) || new Date());
       return;
     }
 
@@ -2948,7 +2897,7 @@
   function onPressStart(event) {
     var tile = event.target.closest ? event.target.closest('[data-tile]') : null;
     if (!tile || editMode) return;
-    if (event.target.closest('[data-act="toggle"],[data-act="step"],[data-act="timer"],[data-act="entry"],[data-act="removeHabit"],.note-line')) return;
+    if (event.target.closest('[data-act="toggle"],[data-act="step"],[data-act="timer"],[data-act="complete"],[data-act="removeHabit"],.note-line')) return;
     if (!isSameDay(fromKey(route.day) || new Date(), new Date())) return;
     if (route.name !== 'today') return;
 
@@ -3144,26 +3093,6 @@
       confirmAction = null;
       els.confirm.close();
       if (action) action();
-    });
-
-    els.entryOk.addEventListener('click', entrySave);
-    els.entryMinus.addEventListener('click', function () { bumpEntry(-1); });
-    els.entryPlus.addEventListener('click', function () { bumpEntry(1); });
-    els.entryInput.addEventListener('input', function () {
-      // Только цифры и не выше цели этого дня.
-      var limit = Math.max(1, Math.round(Number(els.entryInput.max) || 1));
-      var digits = String(els.entryInput.value).replace(/\D/g, '').slice(0, 4);
-      els.entryInput.value = digits === '' ? '' : String(Math.min(limit, Number(digits)));
-    });
-    els.entryInput.addEventListener('keydown', function (event) {
-      // Enter в поле отмечает, а не закрывает окно без записи.
-      if (event.key !== 'Enter') return;
-      event.preventDefault();
-      entrySave();
-    });
-    els.entry.addEventListener('close', function () {
-      entryHabit = null;
-      entryDate = null;
     });
 
     els.screen.addEventListener('click', onClick);

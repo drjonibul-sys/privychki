@@ -108,7 +108,7 @@
 
       <div class="field">
         <div class="label">ОБНОВЛЕНИЯ</div>
-        <p class="hint" id="versionText">ver.0.6.4</p>
+        <p class="hint" id="versionText">ver.0.6.6</p>
         <button class="btn btn--ghost" type="button" id="checkUpdateBtn">Проверить обновление</button>
         <p class="status" id="updateStatus"></p>
       </div>
@@ -144,26 +144,6 @@
       <div class="dialog__actions dialog__actions--split">
         <button class="btn btn--ghost" type="button" data-close>Отмена</button>
         <button class="btn btn--danger" type="button" id="confirmOk">Удалить</button>
-      </div>
-    </form>
-  </dialog>
-
-  <dialog class="dialog" id="entryDialog">
-    <form method="dialog" class="dialog__panel">
-      <h2 class="dialog__title" id="entryTitle">Отметить</h2>
-      <p class="hint" id="entryProgress"></p>
-      <div class="field">
-        <div class="label" id="entryLabel">СКОЛЬКО</div>
-        <div class="entry-row">
-          <button class="icon-btn" type="button" id="entryMinus" aria-label="Меньше">−</button>
-          <input class="input entry-input" id="entryInput" type="number" inputmode="numeric" min="0" step="1" />
-          <button class="icon-btn" type="button" id="entryPlus" aria-label="Больше">+</button>
-        </div>
-        <p class="hint" id="entryHint"></p>
-      </div>
-      <div class="dialog__actions dialog__actions--split">
-        <button class="btn btn--ghost" type="button" data-close>Отмена</button>
-        <button class="btn btn--primary" type="button" id="entryOk">Отметить</button>
       </div>
     </form>
   </dialog>

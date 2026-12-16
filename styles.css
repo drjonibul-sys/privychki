@@ -397,7 +397,7 @@ body.is-editing .toast { bottom: calc(142px + env(safe-area-inset-bottom)); }
   cursor: pointer;
 }
 
-/* Отметить с вводом данных: счётчик и таймер */
+/* Выполнить: закрывает привычку как выполненную на этот день */
 
 .entry-btn {
   display: flex;
@@ -406,30 +406,18 @@ body.is-editing .toast { bottom: calc(142px + env(safe-area-inset-bottom)); }
   gap: 7px;
   width: 100%;
   padding: 9px 12px;
+  border: 0;
   border-radius: 13px;
-  border: 1px solid color-mix(in srgb, var(--tint, var(--accent)) 45%, var(--border));
-  background: color-mix(in srgb, var(--tint, var(--accent)) 12%, transparent);
-  color: var(--text);
+  background: var(--tint, var(--accent));
+  color: var(--on-accent);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--tint, var(--accent)) 35%, transparent);
 }
 
 .entry-btn:active { transform: scale(0.98); }
-.entry-btn__icon { color: var(--tint, var(--accent)); font-size: 13px; }
-
-.entry-row { display: flex; align-items: center; gap: 10px; }
-.entry-row .icon-btn { width: 44px; height: 44px; border-radius: 50%; font-size: 20px; }
-
-.entry-input {
-  flex: 1;
-  min-width: 0;
-  text-align: center;
-  font-size: 26px;
-  font-weight: 700;
-  padding: 10px 6px;
-  border-radius: 14px;
-}
+.entry-btn__icon { font-size: 13px; }
 
 @keyframes tile-wobble {
   0%, 100% { transform: rotate(0deg); }
