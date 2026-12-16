@@ -65,7 +65,7 @@
   var installed = false;
   var notifyFired = {};
   var notifyTimer = 0;
-  var appVersion = '0.6.7';
+  var appVersion = '0.6.8';
   var appUpdate = '';
   var deferredUpdate = '';
   var updateCheck = null;
@@ -129,8 +129,8 @@
 
   function normalizeHabit(raw) {
     raw = raw || {};
-    var type = ['check', 'count', 'timer'].indexOf(raw.type) >= 0 ? raw.type : 'check';
-    var fallbackTarget = type === 'count' ? 8 : type === 'timer' ? 20 : 1;
+    var type = ['check', 'count', 'timer', 'plan'].indexOf(raw.type) >= 0 ? raw.type : 'check';
+    var fallbackTarget = type === 'count' ? 8 : type === 'timer' ? 20 : type === 'plan' ? 3 : 1;
     var days = Array.isArray(raw.days) ? raw.days.filter(inRange) : [];
     var rest = Array.isArray(raw.restDays) ? raw.restDays.filter(inRange) : [];
     var custom = raw.customTargets && typeof raw.customTargets === 'object' ? raw.customTargets : null;
@@ -146,13 +146,20 @@
       custom = clean;
     }
 
+    var tasks = Array.isArray(raw.tasks) ? raw.tasks.map(function (task) {
+      return { id: (task && task.id) || uid(), title: String((task && task.title) || '').trim() };
+    }).filter(function (task) { return task.title; }) : [];
+
+    var target = Math.max(1, Math.round(Number(raw.target) || fallbackTarget));
+    if (type === 'plan') target = Math.max(1, tasks.length);
+
     return {
       id: raw.id || uid(),
       name: (String(raw.name || 'Привычка')).trim() || 'Привычка',
       emoji: raw.emoji || '🎯',
       type: type,
-      target: Math.max(1, Math.round(Number(raw.target) || fallbackTarget)),
-      unit: raw.unit || (type === 'timer' ? 'минут' : 'раз'),
+      target: target,
+      unit: raw.unit || (type === 'timer' ? 'минут' : type === 'plan' ? 'дел' : 'раз'),
       colorHex: /^#[0-9a-fA-F]{6}$/.test(raw.colorHex || '') ? raw.colorHex : '#FF8A3D',
       days: days.length ? days : ALL_DAYS.slice(),
       restDays: rest,
@@ -164,6 +171,7 @@
       pausedUntil: raw.pausedUntil ? String(raw.pausedUntil).slice(0, 10) : '',
       usesDailyTargets: !!raw.usesDailyTargets,
       customTargets: custom,
+      tasks: tasks,
       updatedAt: raw.updatedAt || new Date().toISOString()
     };
   }
@@ -387,7 +395,68 @@
     var stored = value(habit, date);
     if (habit.type === 'check') return stored >= 1;
     if (habit.type === 'count') return stored >= target(habit, date);
+    if (habit.type === 'plan') return stored >= target(habit, date);
     return stored >= target(habit, date) * 60;
+  }
+
+  // ---- планы на день: дела, каждое отмечается отдельно
+
+  function planKey(habit, index) {
+    return 'task.' + habit.id + '.' + index;
+  }
+
+  function planChecked(habit, date) {
+    var day = state.log[key(date)] || {};
+    var prefix = 'task.' + habit.id + '.';
+    var result = {};
+    Object.keys(day).forEach(function (stored) {
+      if (stored.indexOf(prefix) !== 0) return;
+      var entry = day[stored];
+      if (entry && Number(entry.value) >= 1) {
+        result[Number(stored.slice(prefix.length))] = true;
+      }
+    });
+    return result;
+  }
+
+  function planCount(habit, date) {
+    return Object.keys(planChecked(habit, date)).length;
+  }
+
+  function planItems(habit, date) {
+    var checked = planChecked(habit, date);
+    return habit.tasks.map(function (task, index) {
+      return { index: index, title: task.title, done: !!checked[index] };
+    });
+  }
+
+  /// Все дела отмечены — привычка закрыта; сняли одно — снова открыта.
+  /// В записи дня лежит число отмеченных дел, поэтому частичный прогресс
+  /// виден и в статистике.
+  function autoClosePlan(habit, date) {
+    var checked = planCount(habit, date);
+    if (value(habit, date) !== checked) setValue(habit, date, checked);
+  }
+
+  function togglePlanTask(habit, date, index) {
+    var dayKey = key(date);
+    var day = state.log[dayKey] || {};
+    var stored = planKey(habit, index);
+
+    if (day[stored] && Number(day[stored].value) >= 1) {
+      delete day[stored];
+    } else {
+      day[stored] = { value: 1, updatedAt: new Date().toISOString() };
+    }
+
+    if (Object.keys(day).length) {
+      state.log[dayKey] = day;
+    } else {
+      delete state.log[dayKey];
+    }
+
+    autoClosePlan(habit, date);
+    save();
   }
 
   function toggle(habit, date) {
@@ -398,6 +467,14 @@
     if (habit.type === 'count') {
       var goal = target(habit, date);
       setValue(habit, date, value(habit, date) >= goal ? 0 : goal);
+      return;
+    }
+    if (habit.type === 'plan') {
+      if (isDone(habit, date)) {
+        setValue(habit, date, 0);
+      } else {
+        completeHabit(habit, date);
+      }
       return;
     }
     if (state.running[habit.id]) {
@@ -449,6 +526,11 @@
     if (isResting(habit, date)) return 'сегодня отдыхаем';
     if (habit.type === 'check') return isDone(habit, date) ? 'сделано' : 'не отмечено';
     if (habit.type === 'count') return Math.round(value(habit, date)) + ' из ' + target(habit, date) + ' ' + habit.unit;
+    if (habit.type === 'plan') {
+      var checked = planCount(habit, date);
+      var goal = target(habit, date);
+      return isDone(habit, date) ? 'всё готово · ' + checked + ' из ' + goal : checked + ' из ' + goal + ' ' + habit.unit;
+    }
     return minutes(elapsed(habit)) + ' из ' + target(habit, date) + ' ' + habit.unit;
   }
 
@@ -526,6 +608,7 @@
     var stored = value(habit, date);
     if (habit.type === 'check') return stored >= 1 ? 1 : 0;
     if (habit.type === 'count') return Math.min(1, Math.max(0, stored / target(habit, date)));
+    if (habit.type === 'plan') return Math.min(1, Math.max(0, stored / target(habit, date)));
     return Math.min(1, Math.max(0, stored / (target(habit, date) * 60)));
   }
 
@@ -1024,6 +1107,8 @@
         '<span>' + Math.round(value(habit, date)) + '</span>' +
         '<button type="button" data-act="step" data-id="' + habit.id + '" data-delta="1" aria-label="Больше">+</button>' +
       '</div>';
+    } else if (habit.type === 'plan') {
+      control = '<span class="plan-count' + (done ? ' is-done' : '') + '">' + planCount(habit, date) + '/' + target(habit, date) + '</span>';
     } else {
       var running = !!state.running[habit.id];
       control = '<button class="timer-btn' + (running ? ' is-running' : '') + '" type="button" data-act="timer" data-id="' + habit.id + '">' +
@@ -1054,11 +1139,28 @@
         ? '<button class="entry-btn" type="button" data-act="complete" data-id="' + habit.id + '" data-date="' + key(date) + '" aria-label="Выполнить «' + esc(habit.name) + '»">' +
           '<span class="entry-btn__icon">✓</span> Выполнить</button>'
         : '') +
+      (!resting && !editing && habit.type === 'plan' ? planList(habit, date) : '') +
       (editing ? '' :
         '<label class="note-line"><span>заметка</span>' +
           '<textarea rows="1" data-habit-note="' + habit.id + '" placeholder="Короткая заметка">' + esc(habitNote(habit, date)) + '</textarea>' +
         '</label>') +
     '</article>';
+  }
+
+  /* Дела плана на день: каждое отмечается отдельно. */
+  function planList(habit, date) {
+    var items = planItems(habit, date);
+    if (!items.length) {
+      return '<p class="plan-empty">В плане пока нет дел — добавь их в редакторе привычки.</p>';
+    }
+
+    return '<div class="plan">' + items.map(function (item) {
+      return '<button class="plan__item' + (item.done ? ' is-done' : '') + '" type="button" data-act="planTask" data-id="' + habit.id +
+        '" data-index="' + item.index + '" data-date="' + key(date) + '" aria-pressed="' + (item.done ? 'true' : 'false') + '">' +
+        '<span class="plan__box">' + (item.done ? '✓' : '') + '</span>' +
+        '<span class="plan__title">' + esc(item.title) + '</span>' +
+      '</button>';
+    }).join('') + '</div>';
   }
 
   function dayNoteCard(date) {
@@ -1753,6 +1855,7 @@
   function typeTitle(type) {
     if (type === 'count') return 'Счётчик';
     if (type === 'timer') return 'Таймер';
+    if (type === 'plan') return 'Планы на день';
     return 'Отметка';
   }
 
@@ -1803,6 +1906,7 @@
   function markValue(habit, date) {
     if (habit.type === 'check') return 'сделано';
     if (habit.type === 'count') return Math.round(value(habit, date)) + ' из ' + target(habit, date);
+    if (habit.type === 'plan') return planCount(habit, date) + ' из ' + target(habit, date) + ' ' + habit.unit;
     return minutes(value(habit, date)) + ' мин из ' + target(habit, date);
   }
 
@@ -2033,7 +2137,7 @@
       return '<button type="button" data-emoji="' + emoji + '"' + (draft.emoji === emoji ? ' class="is-active"' : '') + '>' + emoji + '</button>';
     }).join('');
 
-    var types = [['check', 'Отметка'], ['count', 'Счётчик'], ['timer', 'Таймер']].map(function (item) {
+    var types = [['check', 'Отметка'], ['count', 'Счётчик'], ['timer', 'Таймер'], ['plan', 'Планы']].map(function (item) {
       return '<button type="button" class="seg__btn' + (draft.type === item[0] ? ' is-active' : '') + '" data-type="' + item[0] + '">' + item[1] + '</button>';
     }).join('');
 
@@ -2071,7 +2175,8 @@
         '<div class="emoji-row">' + emojis + '</div>' +
       '</div>' +
       '<div class="field"><div class="label">ТИП</div><div class="seg">' + types + '</div></div>' +
-      '<div class="field"><div class="label">' + (draft.type === 'timer' ? 'ЦЕЛЬ, МИНУТ' : 'ЦЕЛЬ') + '</div>' +
+      (draft.type === 'plan' ? planEditorField(draft) : '') +
+      '<div class="field"><div class="label">' + (draft.type === 'timer' ? 'ЦЕЛЬ, МИНУТ' : draft.type === 'plan' ? 'ДЕЛ В ПЛАНЕ' : 'ЦЕЛЬ') + '</div>' +
         '<div class="seg">' +
           '<button type="button" class="seg__btn' + (draft.usesDailyTargets ? '' : ' is-active') + '" data-mode="one">Одна цель</button>' +
           '<button type="button" class="seg__btn' + (draft.usesDailyTargets ? ' is-active' : '') + '" data-mode="days">По дням</button>' +
@@ -2100,6 +2205,22 @@
       '<div class="field"><div class="label">ЦВЕТ</div><div class="palette">' + colors + '</div></div>';
   }
 
+  function planEditorField(draft) {
+    var rows = draft.tasks.map(function (task, index) {
+      return '<div class="field__row plan-row">' +
+        '<b class="plan-row__num">' + (index + 1) + '</b>' +
+        '<input class="input" type="text" maxlength="60" data-task="' + index + '" placeholder="Например, разобрать почту" value="' + esc(task.title) + '" />' +
+        '<button type="button" class="plan-row__remove" data-task-remove="' + index + '" aria-label="Убрать дело">−</button>' +
+      '</div>';
+    }).join('');
+
+    return '<div class="field"><div class="label">ПЛАНЫ НА ДЕНЬ</div>' +
+      (draft.tasks.length ? rows : '<p class="hint">Впиши дела на день — каждое отмечается отдельно, а привычка закроется сама, когда всё сделано.</p>') +
+      '<button class="btn btn--ghost" type="button" data-task-add>Добавить дело</button>' +
+      '<p class="hint">Дел в плане: ' + Math.max(1, draft.tasks.length) + '. Привычка закрывается, когда отмечены все дела дня, — или кнопкой «Выполнить».</p>' +
+    '</div>';
+  }
+
   function collectEditorText() {
     var draft = editor.draft;
     var name = document.getElementById('hzName');
@@ -2124,11 +2245,27 @@
       var index = String(input.dataset.daily);
       editor.draft.customTargets[index] = Math.max(1, Math.round(Number(input.value) || editor.draft.target));
     });
+
+    document.querySelectorAll('[data-task]').forEach(function (input) {
+      var index = Number(input.dataset.task);
+      if (editor.draft.tasks[index]) editor.draft.tasks[index].title = input.value;
+    });
   }
 
   function refreshEditor() {
     collectEditorText();
     els.habitBody.innerHTML = editorHtml();
+  }
+
+  /// Число дел в плане держится по самому списку.
+  function keepPlanTarget() {
+    if (!editor || editor.draft.type !== 'plan') return;
+    editor.draft.target = Math.max(1, editor.draft.tasks.length);
+    if (editor.draft.usesDailyTargets) {
+      ALL_DAYS.forEach(function (index) {
+        editor.draft.customTargets[String(index)] = Math.max(1, editor.draft.tasks.length);
+      });
+    }
   }
 
   function saveHabit() {
@@ -2146,6 +2283,7 @@
       emoji: String(draft.emoji || '').trim() || '🎯',
       pausedUntil: draft.pauseOn ? (draft.pausedUntil || key(addDays(new Date(), 6))) : '',
       days: draft.days.length ? draft.days : ALL_DAYS.slice(),
+      tasks: draft.tasks,
       updatedAt: new Date().toISOString()
     }));
 
@@ -2183,7 +2321,10 @@
       state.habits = state.habits.filter(function (item) { return item.id !== draft.id; });
       Object.keys(state.log).forEach(function (dayKey) {
         var day = state.log[dayKey];
-        delete day[draft.id];
+        var prefix = 'task.' + draft.id + '.';
+        Object.keys(day).forEach(function (stored) {
+          if (stored === draft.id || stored.indexOf(prefix) === 0) delete day[stored];
+        });
         if (!Object.keys(day).length) delete state.log[dayKey];
       });
       Object.keys(state.habitNotes).forEach(function (dayKey) {
@@ -2509,9 +2650,10 @@
       activeHabits().forEach(function (habit) {
         var entry = day[habit.id];
         var note = notes[habit.id] ? String(notes[habit.id].text || '').trim() : '';
-        if (!entry && !note) return;
+        var planDone = habit.type === 'plan' ? planCount(habit, date) : 0;
+        if (!entry && !note && !planDone) return;
 
-        var stored = entry ? Number(entry.value) || 0 : 0;
+        var stored = habit.type === 'plan' ? planDone : (entry ? Number(entry.value) || 0 : 0);
         var row = [
           dayKey,
           habit.name,
@@ -2592,6 +2734,15 @@
       // Запущенный таймер сначала закрываем, чтобы его минуты не потерялись.
       if (state.running[habit.id]) stopTimer(habit, when);
       setValue(habit, when, limit * 60);
+    } else if (habit.type === 'plan') {
+      // Все дела дня отмечаются разом, привычка закрывается.
+      var dayKey = key(when);
+      var day = state.log[dayKey] || {};
+      habit.tasks.forEach(function (task, index) {
+        day[planKey(habit, index)] = { value: 1, updatedAt: new Date().toISOString() };
+      });
+      state.log[dayKey] = day;
+      setValue(habit, when, limit);
     } else {
       setValue(habit, when, limit);
     }
@@ -2651,6 +2802,17 @@
       var completeItem = state.habits.filter(function (item) { return item.id === target.dataset.id; })[0];
       if (!completeItem) return;
       completeHabit(completeItem, fromKey(target.dataset.date) || new Date());
+      return;
+    }
+
+    if (act === 'planTask') {
+      var planItem = state.habits.filter(function (item) { return item.id === target.dataset.id; })[0];
+      if (!planItem) return;
+      var planDate = fromKey(target.dataset.date) || new Date();
+      togglePlanTask(planItem, planDate, Number(target.dataset.index));
+      haptic();
+      render();
+      if (isDone(planItem, planDate)) toast('«' + planItem.name + '» закрыта — все дела готовы');
       return;
     }
 
@@ -2895,6 +3057,25 @@
 
   function onEditorClick(event) {
     if (!editor) return;
+
+    var addTask = event.target.closest ? event.target.closest('[data-task-add]') : null;
+    if (addTask) {
+      collectEditorText();
+      editor.draft.tasks.push({ id: uid(), title: '' });
+      keepPlanTarget();
+      els.habitBody.innerHTML = editorHtml();
+      return;
+    }
+
+    var removeTask = event.target.closest ? event.target.closest('[data-task-remove]') : null;
+    if (removeTask) {
+      collectEditorText();
+      editor.draft.tasks.splice(Number(removeTask.dataset.taskRemove), 1);
+      keepPlanTarget();
+      els.habitBody.innerHTML = editorHtml();
+      return;
+    }
+
     var target = event.target.closest ? event.target.closest('[data-emoji],[data-type],[data-mode],[data-day],[data-rest],[data-color]') : null;
     if (!target) return;
 
@@ -2905,8 +3086,8 @@
       draft.emoji = target.dataset.emoji;
     } else if (target.dataset.type) {
       draft.type = target.dataset.type;
-      draft.unit = draft.type === 'timer' ? 'минут' : 'раз';
-      draft.target = draft.type === 'check' ? 1 : draft.type === 'timer' ? 20 : 8;
+      draft.unit = draft.type === 'timer' ? 'минут' : draft.type === 'plan' ? 'дел' : 'раз';
+      draft.target = draft.type === 'check' ? 1 : draft.type === 'timer' ? 20 : draft.type === 'plan' ? Math.max(1, draft.tasks.length) : 8;
     } else if (target.dataset.mode) {
       draft.usesDailyTargets = target.dataset.mode === 'days';
       if (draft.usesDailyTargets) {
@@ -2957,7 +3138,7 @@
   function onPressStart(event) {
     var tile = event.target.closest ? event.target.closest('[data-tile]') : null;
     if (!tile || editMode) return;
-    if (event.target.closest('[data-act="toggle"],[data-act="step"],[data-act="timer"],[data-act="complete"],[data-act="removeHabit"],.note-line')) return;
+    if (event.target.closest('[data-act="toggle"],[data-act="step"],[data-act="timer"],[data-act="complete"],[data-act="planTask"],[data-act="removeHabit"],.note-line')) return;
     if (!isSameDay(fromKey(route.day) || new Date(), new Date())) return;
     if (route.name !== 'today') return;
 
