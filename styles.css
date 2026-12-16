@@ -564,22 +564,21 @@ body.is-editing .toast { bottom: calc(142px + env(safe-area-inset-bottom)); }
 }
 
 .plan { display: flex; flex-direction: column; gap: 4px; padding-top: 2px; }
+.plan__row { display: flex; align-items: center; gap: 6px; min-width: 0; }
 
-.plan__item {
-  display: flex;
-  align-items: flex-start;
-  gap: 9px;
-  width: 100%;
-  padding: 4px 2px;
+.plan__check {
+  flex: none;
+  width: 32px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  padding: 0;
   border: 0;
   background: none;
-  color: var(--text);
-  text-align: left;
   cursor: pointer;
 }
 
 .plan__box {
-  flex: none;
   width: 20px;
   height: 20px;
   display: grid;
@@ -592,17 +591,60 @@ body.is-editing .toast { bottom: calc(142px + env(safe-area-inset-bottom)); }
   line-height: 1;
 }
 
-.plan__item.is-done .plan__box {
+.plan__check.is-done .plan__box {
   border-color: transparent;
   background: var(--tint, var(--accent));
 }
 
-.plan__title { font-size: 13.5px; line-height: 1.35; }
-
-.plan__item.is-done .plan__title {
+.plan__title { flex: 1; min-width: 0; font-size: 13.5px; line-height: 1.35; }
+.plan__title.is-done {
   color: var(--muted);
   text-decoration: line-through;
   text-decoration-color: color-mix(in srgb, var(--muted) 70%, transparent);
+}
+
+.plan__input {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 3px 2px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+}
+.plan__input::placeholder { color: var(--muted); opacity: 0.8; }
+.plan__input:focus-visible { border-bottom-color: var(--tint, var(--accent)); outline: 2px solid color-mix(in srgb, var(--tint, var(--accent)) 55%, transparent); outline-offset: 2px; }
+
+.plan__remove {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--raised);
+  color: var(--danger);
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.plan__add {
+  align-self: flex-start;
+  margin: 2px 0 0 2px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--tint, var(--accent)) 12%, transparent);
+  color: var(--tint, var(--accent));
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
 }
 
 .plan-empty { padding: 2px 2px 0; font-size: 12.5px; color: var(--muted); }

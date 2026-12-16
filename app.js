@@ -67,7 +67,7 @@
   var installed = false;
   var notifyFired = {};
   var notifyTimer = 0;
-  var appVersion = '0.6.9';
+  var appVersion = '0.7.0';
   var appUpdate = '';
   var deferredUpdate = '';
   var updateCheck = null;
@@ -361,6 +361,13 @@
   }
 
   function target(habit, date) {
+    if (habit.type === 'plan') {
+      var planDate = date || new Date();
+      if (hasDailyPlan(habit, planDate)) {
+        return Math.max(1, dailyPlanEntries(habit, planDate).length);
+      }
+      return Math.max(1, (habit.tasks || []).length);
+    }
     if (!habit.usesDailyTargets) return Math.max(1, habit.target);
     var index = String(weekdayIndex(date));
     return Math.max(1, habit.customTargets[index] || habit.target);
@@ -407,29 +414,157 @@
     return 'task.' + habit.id + '.' + index;
   }
 
-  function planChecked(habit, date) {
-    var day = state.log[key(date)] || {};
-    var prefix = 'task.' + habit.id + '.';
-    var result = {};
-    Object.keys(day).forEach(function (stored) {
-      if (stored.indexOf(prefix) !== 0) return;
+  function dailyPlanMarkerKey(habit) {
+    return 'plan.' + habit.id + '.daily';
+  }
+
+  function dailyPlanTaskPrefix(habit) {
+    return 'task.' + habit.id + '.daily.';
+  }
+
+  function hasDailyPlan(habit, date) {
+    var day = state.log[key(date || new Date())] || {};
+    return !!day[dailyPlanMarkerKey(habit)];
+  }
+
+  function dailyPlanEntries(habit, date) {
+    var day = state.log[key(date || new Date())] || {};
+    var prefix = dailyPlanTaskPrefix(habit);
+    return Object.keys(day).filter(function (stored) {
       var entry = day[stored];
-      if (entry && Number(entry.value) >= 1) {
-        result[Number(stored.slice(prefix.length))] = true;
-      }
+      return stored.indexOf(prefix) === 0 && entry &&
+        typeof entry.planTaskTitle === 'string' && entry.isDeleted !== true;
+    }).map(function (stored) {
+      return { id: stored.slice(prefix.length), key: stored, entry: day[stored] };
+    }).sort(function (left, right) {
+      var leftOrder = Number(left.entry.planTaskOrder);
+      var rightOrder = Number(right.entry.planTaskOrder);
+      if (!isFinite(leftOrder)) leftOrder = Number.MAX_SAFE_INTEGER;
+      if (!isFinite(rightOrder)) rightOrder = Number.MAX_SAFE_INTEGER;
+      return leftOrder === rightOrder ? left.id.localeCompare(right.id) : leftOrder - rightOrder;
+    });
+  }
+
+  function planUUID() {
+    if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+      return window.crypto.randomUUID().toUpperCase();
+    }
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (character) {
+      var random = Math.random() * 16 | 0;
+      return (character === 'x' ? random : (random & 3 | 8)).toString(16);
+    }).toUpperCase();
+  }
+
+  function planChecked(habit, date) {
+    var result = {};
+    planItems(habit, date).forEach(function (item) {
+      if (item.done) result[item.index] = true;
     });
     return result;
   }
 
   function planCount(habit, date) {
-    return Object.keys(planChecked(habit, date)).length;
+    return planItems(habit, date).filter(function (item) { return item.done; }).length;
   }
 
   function planItems(habit, date) {
-    var checked = planChecked(habit, date);
+    var day = state.log[key(date)] || {};
+    if (day[dailyPlanMarkerKey(habit)]) {
+      return dailyPlanEntries(habit, date).map(function (task, index) {
+        return {
+          id: task.id,
+          index: index,
+          title: task.entry.planTaskTitle,
+          done: Number(task.entry.value) >= 1,
+          storageKey: task.key,
+          isDaily: true
+        };
+      });
+    }
+
     return habit.tasks.map(function (task, index) {
-      return { index: index, title: task.title, done: !!checked[index] };
+      var stored = day[planKey(habit, index)];
+      return {
+        id: task.id,
+        index: index,
+        title: task.title,
+        done: !!stored && Number(stored.value) >= 1,
+        storageKey: planKey(habit, index),
+        isDaily: false
+      };
     });
+  }
+
+  function ensureDailyPlan(habit, date) {
+    var dayKey = key(date);
+    var day = state.log[dayKey] || {};
+    if (day[dailyPlanMarkerKey(habit)]) return day;
+
+    var now = new Date().toISOString();
+    day[dailyPlanMarkerKey(habit)] = { value: 1, updatedAt: now };
+    var uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    habit.tasks.forEach(function (task, index) {
+      var taskID = uuidPattern.test(String(task.id || '')) ? task.id.toUpperCase() : planUUID();
+      var legacy = day[planKey(habit, index)];
+      day[dailyPlanTaskPrefix(habit) + taskID] = {
+        value: legacy ? Number(legacy.value) || 0 : 0,
+        updatedAt: now,
+        planTaskTitle: task.title,
+        planTaskOrder: index,
+        isDeleted: false
+      };
+    });
+    state.log[dayKey] = day;
+    return day;
+  }
+
+  function updatePlanTask(habit, id, title, date) {
+    var dayKey = key(date);
+    var day = ensureDailyPlan(habit, date);
+    var stored = dailyPlanTaskPrefix(habit) + id;
+    var entry = day[stored] || {};
+    entry.planTaskTitle = String(title || '');
+    if (typeof entry.planTaskOrder !== 'number') entry.planTaskOrder = dailyPlanEntries(habit, date).length;
+    entry.isDeleted = false;
+    entry.updatedAt = new Date().toISOString();
+    day[stored] = entry;
+    state.log[dayKey] = day;
+    save();
+  }
+
+  function addPlanTask(habit, date) {
+    var dayKey = key(date);
+    var day = ensureDailyPlan(habit, date);
+    var id = planUUID();
+    day[dailyPlanTaskPrefix(habit) + id] = {
+      value: 0,
+      updatedAt: new Date().toISOString(),
+      planTaskTitle: '',
+      planTaskOrder: dailyPlanEntries(habit, date).length,
+      isDeleted: false
+    };
+    state.log[dayKey] = day;
+    save();
+  }
+
+  function removePlanTask(habit, id, date) {
+    var dayKey = key(date);
+    var day = ensureDailyPlan(habit, date);
+    var stored = dailyPlanTaskPrefix(habit) + id;
+    if (!day[stored]) return;
+    day[stored].value = 0;
+    day[stored].isDeleted = true;
+    day[stored].updatedAt = new Date().toISOString();
+
+    dailyPlanEntries(habit, date).forEach(function (task, index) {
+      if (task.entry.planTaskOrder !== index) {
+        task.entry.planTaskOrder = index;
+        task.entry.updatedAt = new Date().toISOString();
+      }
+    });
+    state.log[dayKey] = day;
+    autoClosePlan(habit, date);
+    save();
   }
 
   /// Все дела отмечены — привычка закрыта; сняли одно — снова открыта.
@@ -441,21 +576,36 @@
   }
 
   function togglePlanTask(habit, date, index) {
+    var items = planItems(habit, date);
+    var item = items[index];
+    if (!item) return;
+
+    if (isSameDay(date, new Date()) && !item.isDaily) {
+      ensureDailyPlan(habit, date);
+      item = planItems(habit, date)[index];
+    }
+
     var dayKey = key(date);
     var day = state.log[dayKey] || {};
-    var stored = planKey(habit, index);
+    var stored = item.isDaily ? dailyPlanTaskPrefix(habit) + item.id : planKey(habit, item.index);
+    var entry = day[stored] || {};
 
-    if (day[stored] && Number(day[stored].value) >= 1) {
-      delete day[stored];
+    if (item.done) {
+      if (item.isDaily) {
+        entry.value = 0;
+        entry.updatedAt = new Date().toISOString();
+        day[stored] = entry;
+      } else {
+        delete day[stored];
+      }
     } else {
-      day[stored] = { value: 1, updatedAt: new Date().toISOString() };
+      entry.value = 1;
+      entry.updatedAt = new Date().toISOString();
+      day[stored] = entry;
     }
 
-    if (Object.keys(day).length) {
-      state.log[dayKey] = day;
-    } else {
-      delete state.log[dayKey];
-    }
+    if (Object.keys(day).length) state.log[dayKey] = day;
+    else delete state.log[dayKey];
 
     autoClosePlan(habit, date);
     save();
@@ -1149,20 +1299,38 @@
     '</article>';
   }
 
-  /* Дела плана на день: каждое отмечается отдельно. */
+  /* Дела плана на день: сегодняшние можно менять прямо в карточке. */
   function planList(habit, date) {
+    var editable = isSameDay(date, new Date());
     var items = planItems(habit, date);
+    var addButton = editable
+      ? '<button class="plan__add" type="button" data-act="planAdd" data-id="' + habit.id + '" data-date="' + key(date) + '">＋ Добавить дело</button>'
+      : '';
+
     if (!items.length) {
-      return '<p class="plan-empty">В плане пока нет дел — добавь их в редакторе привычки.</p>';
+      return '<div class="plan"><p class="plan-empty">' +
+        (editable ? 'План на сегодня пока пуст' : 'На этот день список дел пуст') +
+        '</p>' + addButton + '</div>';
     }
 
     return '<div class="plan">' + items.map(function (item) {
-      return '<button class="plan__item' + (item.done ? ' is-done' : '') + '" type="button" data-act="planTask" data-id="' + habit.id +
-        '" data-index="' + item.index + '" data-date="' + key(date) + '" aria-pressed="' + (item.done ? 'true' : 'false') + '">' +
-        '<span class="plan__box">' + (item.done ? '✓' : '') + '</span>' +
-        '<span class="plan__title">' + esc(item.title) + '</span>' +
-      '</button>';
-    }).join('') + '</div>';
+      var title = item.title || (editable ? '' : 'Без названия');
+      return '<div class="plan__row">' +
+        '<button class="plan__check' + (item.done ? ' is-done' : '') + '" type="button" data-act="planTask" data-id="' + habit.id +
+          '" data-index="' + item.index + '" data-date="' + key(date) + '" aria-pressed="' + (item.done ? 'true' : 'false') +
+          '" aria-label="' + esc((item.done ? 'Снять отметку: ' : 'Отметить: ') + (title || 'Новое дело')) + '">' +
+          '<span class="plan__box" aria-hidden="true">' + (item.done ? '✓' : '') + '</span>' +
+        '</button>' +
+        (editable
+          ? '<input class="plan__input" type="text" data-plan-title="' + habit.id + '" data-plan-id="' + esc(item.id) +
+            '" data-date="' + key(date) + '" value="' + esc(item.title) + '" placeholder="План на сегодня" aria-label="Название дела">'
+          : '<span class="plan__title' + (item.done ? ' is-done' : '') + '">' + esc(title) + '</span>') +
+        (editable
+          ? '<button class="plan__remove" type="button" data-act="planRemove" data-id="' + habit.id + '" data-index="' + item.index +
+            '" data-date="' + key(date) + '" aria-label="Убрать дело «' + esc(title || 'Новое дело') + '">−</button>'
+          : '') +
+      '</div>';
+    }).join('') + addButton + '</div>';
   }
 
   function dayNoteCard(date) {
@@ -2323,8 +2491,9 @@
       Object.keys(state.log).forEach(function (dayKey) {
         var day = state.log[dayKey];
         var prefix = 'task.' + draft.id + '.';
+        var marker = 'plan.' + draft.id + '.daily';
         Object.keys(day).forEach(function (stored) {
-          if (stored === draft.id || stored.indexOf(prefix) === 0) delete day[stored];
+          if (stored === draft.id || stored === marker || stored.indexOf(prefix) === 0) delete day[stored];
         });
         if (!Object.keys(day).length) delete state.log[dayKey];
       });
@@ -2736,14 +2905,17 @@
       if (state.running[habit.id]) stopTimer(habit, when);
       setValue(habit, when, limit * 60);
     } else if (habit.type === 'plan') {
-      // Все дела дня отмечаются разом, привычка закрывается.
+      // Все дела именно этого дня отмечаются разом.
       var dayKey = key(when);
-      var day = state.log[dayKey] || {};
-      habit.tasks.forEach(function (task, index) {
-        day[planKey(habit, index)] = { value: 1, updatedAt: new Date().toISOString() };
+      var day = ensureDailyPlan(habit, when);
+      var stamp = new Date().toISOString();
+      dailyPlanEntries(habit, when).forEach(function (task) {
+        task.entry.value = 1;
+        task.entry.updatedAt = stamp;
+        day[task.key] = task.entry;
       });
       state.log[dayKey] = day;
-      setValue(habit, when, limit);
+      setValue(habit, when, target(habit, when));
     } else {
       setValue(habit, when, limit);
     }
@@ -2803,6 +2975,27 @@
       var completeItem = state.habits.filter(function (item) { return item.id === target.dataset.id; })[0];
       if (!completeItem) return;
       completeHabit(completeItem, fromKey(target.dataset.date) || new Date());
+      return;
+    }
+
+    if (act === 'planAdd') {
+      var planToAdd = state.habits.filter(function (item) { return item.id === target.dataset.id; })[0];
+      var addDate = fromKey(target.dataset.date) || new Date();
+      if (!planToAdd || !isSameDay(addDate, new Date())) return;
+      addPlanTask(planToAdd, addDate);
+      haptic();
+      render();
+      return;
+    }
+
+    if (act === 'planRemove') {
+      var planToEdit = state.habits.filter(function (item) { return item.id === target.dataset.id; })[0];
+      var removeDate = fromKey(target.dataset.date) || new Date();
+      var removeItem = planToEdit && planItems(planToEdit, removeDate)[Number(target.dataset.index)];
+      if (!planToEdit || !removeItem || !isSameDay(removeDate, new Date())) return;
+      removePlanTask(planToEdit, removeItem.id, removeDate);
+      haptic();
+      render();
       return;
     }
 
@@ -3033,6 +3226,24 @@
       return;
     }
 
+    if (target.dataset && target.dataset.planTitle) {
+      var planHabit = state.habits.filter(function (item) { return item.id === target.dataset.planTitle; })[0];
+      var planDate = fromKey(target.dataset.date) || new Date();
+      if (planHabit && isSameDay(planDate, new Date())) {
+        updatePlanTask(planHabit, target.dataset.planId, target.value, planDate);
+      }
+
+      var planRow = target.closest('.plan__row');
+      var taskLabel = target.value.trim() || 'Новое дело';
+      var checkbox = planRow && planRow.querySelector('.plan__check');
+      var removeButton = planRow && planRow.querySelector('.plan__remove');
+      if (checkbox) {
+        checkbox.setAttribute('aria-label', (checkbox.classList.contains('is-done') ? 'Снять отметку: ' : 'Отметить: ') + taskLabel);
+      }
+      if (removeButton) removeButton.setAttribute('aria-label', 'Убрать дело «' + taskLabel + '»');
+      return;
+    }
+
     if (target.dataset && target.dataset.habitNote) {
       autoGrow(target);
       var habitId = target.dataset.habitNote;
@@ -3139,7 +3350,7 @@
   function onPressStart(event) {
     var tile = event.target.closest ? event.target.closest('[data-tile]') : null;
     if (!tile || editMode) return;
-    if (event.target.closest('[data-act="toggle"],[data-act="step"],[data-act="timer"],[data-act="complete"],[data-act="planTask"],[data-act="removeHabit"],.note-line')) return;
+    if (event.target.closest('[data-act="toggle"],[data-act="step"],[data-act="timer"],[data-act="complete"],[data-act="planTask"],[data-act="planAdd"],[data-act="planRemove"],[data-act="removeHabit"],.plan__input,.note-line')) return;
     if (!isSameDay(fromKey(route.day) || new Date(), new Date())) return;
     if (route.name !== 'today') return;
 
