@@ -11,8 +11,8 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Привычки" />
-  <meta name="app-version" content="0.7.3" />
-  <link rel="stylesheet" href="./styles.css?v=0.7.3" />
+  <meta name="app-version" content="0.7.4" />
+  <link rel="stylesheet" href="./styles.css?v=0.7.4" />
     <link rel="icon" type="image/png" href="favicon.png">
     <link rel="apple-touch-icon" href="apple-touch-icon.png">
 </head>
@@ -110,6 +110,7 @@
       <div class="field">
         <div class="label">ДАННЫЕ</div>
         <p class="hint">Всё хранится только на этом телефоне. Копия — обычный файл JSON.</p>
+        <p class="hint">Автоматическая копия сохраняется после каждого изменения. При открытии приложение сверяет её с текущими данными и спрашивает, что загрузить при отличиях.</p>
         <div class="button-row">
           <button class="btn btn--ghost" type="button" id="exportBtn">Экспорт</button>
           <label class="btn btn--ghost">Импорт<input type="file" id="importInput" accept="application/json,.json" hidden /></label>
@@ -121,7 +122,7 @@
 
       <div class="field">
         <div class="label">ОБНОВЛЕНИЯ</div>
-        <p class="hint" id="versionText">ver.0.7.3</p>
+        <p class="hint" id="versionText">ver.0.7.4</p>
         <button class="btn btn--ghost" type="button" id="checkUpdateBtn">Проверить обновление</button>
         <p class="status" id="updateStatus" role="status"></p>
         <div class="button-row update-actions" id="updateSettingsActions" hidden>
@@ -165,10 +166,21 @@
     </form>
   </dialog>
 
+  <dialog class="dialog" id="backupDialog">
+    <div class="dialog__panel">
+      <h2 class="dialog__title">Данные отличаются</h2>
+      <p class="hint" id="backupDialogText"></p>
+      <div class="dialog__actions dialog__actions--split">
+        <button class="btn btn--ghost" type="button" id="backupKeepBtn">Оставить текущие</button>
+        <button class="btn btn--primary" type="button" id="backupRestoreBtn">Загрузить копию</button>
+      </div>
+    </div>
+  </dialog>
+
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
   <noscript><p class="noscript">Для привычек дня нужен включённый JavaScript.</p></noscript>
 
-  <script src="./app.js?v=0.7.3"></script>
+  <script src="./app.js?v=0.7.4"></script>
 </body>
 </html>

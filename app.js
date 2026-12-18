@@ -7,6 +7,7 @@
   'use strict';
 
   var KEY = 'privychki.pwa.v2';
+  var BACKUP_KEY = KEY + '.backup';
 
   var MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
   var MONTHS_NOM = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
@@ -70,7 +71,7 @@
   var installed = false;
   var notifyFired = {};
   var notifyTimer = 0;
-  var appVersion = '0.7.3';
+  var appVersion = '0.7.4';
   var appUpdate = '';
   var deferredUpdate = '';
   var updateCheck = null;
@@ -81,6 +82,7 @@
   var pressTimer = 0;
   var pressStart = null;
   var suppressClick = false;
+  var backupLocked = false;
 
   function haptic() {
     if (navigator.vibrate) {
@@ -106,13 +108,17 @@
   }
 
   function load() {
-    var fresh = defaults();
     var raw = null;
     try { raw = localStorage.getItem(KEY); } catch (e) { raw = null; }
-    if (!raw) return fresh;
+    if (!raw) return defaults();
 
     var saved = null;
     try { saved = JSON.parse(raw); } catch (e) { saved = null; }
+    return normalizeSaved(saved);
+  }
+
+  function normalizeSaved(saved) {
+    var fresh = defaults();
     if (!saved || typeof saved !== 'object') return fresh;
 
     if (Array.isArray(saved.habits)) fresh.habits = saved.habits.map(normalizeHabit);
@@ -214,7 +220,115 @@
   function saveNow() {
     clearTimeout(saveTimer);
     saveTimer = 0;
+    if (!backupLocked) {
+      try {
+        localStorage.setItem(BACKUP_KEY, JSON.stringify({
+          savedAt: new Date().toISOString(),
+          state: state
+        }));
+      } catch (e) {}
+    }
     try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+  }
+
+  function canonicalJSON(value) {
+    if (value === null) return 'null';
+    if (Array.isArray(value)) {
+      return '[' + value.map(canonicalJSON).join(',') + ']';
+    }
+    if (typeof value === 'object') {
+      return '{' + Object.keys(value).sort().map(function (name) {
+        return JSON.stringify(name) + ':' + canonicalJSON(value[name]);
+      }).join(',') + '}';
+    }
+    var encoded = JSON.stringify(value);
+    return encoded === undefined ? 'null' : encoded;
+  }
+
+  function readBackup() {
+    var raw = null;
+    try { raw = localStorage.getItem(BACKUP_KEY); } catch (e) { raw = null; }
+    if (!raw) return null;
+
+    var parsed = null;
+    try { parsed = JSON.parse(raw); } catch (e) { parsed = null; }
+    if (!parsed || typeof parsed !== 'object') return null;
+
+    var saved = parsed.state && typeof parsed.state === 'object' ? parsed.state : parsed;
+    return {
+      savedAt: typeof parsed.savedAt === 'string' ? parsed.savedAt : '',
+      state: saved
+    };
+  }
+
+  function backupNow() {
+    try {
+      localStorage.setItem(BACKUP_KEY, JSON.stringify({
+        savedAt: new Date().toISOString(),
+        state: state
+      }));
+    } catch (e) {}
+  }
+
+  function backupTimeText(stamp) {
+    if (!stamp) return '';
+    var date = new Date(stamp);
+    if (isNaN(date.getTime())) return '';
+    try {
+      return date.toLocaleString('ru-RU', {
+        day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit'
+      });
+    } catch (e) {
+      return date.toLocaleString();
+    }
+  }
+
+  function checkBackupOnStart() {
+    var backup = readBackup();
+    if (!backup) {
+      if (!backupLocked) backupNow();
+      return;
+    }
+
+    if (canonicalJSON(backup.state) === canonicalJSON(state)) return;
+
+    backupLocked = true;
+    var dialog = document.getElementById('backupDialog');
+    var text = document.getElementById('backupDialogText');
+    if (!dialog || !text) return;
+
+    var when = backupTimeText(backup.savedAt);
+    text.textContent = 'Текущая версия данных отличается от последней автоматической копии' +
+      (when ? ' от ' + when : '') +
+      '. Что загрузить — резервную копию или оставить текущую версию?';
+    if (!dialog.open) dialog.showModal();
+  }
+
+  function keepCurrentBackup() {
+    var dialog = document.getElementById('backupDialog');
+    if (dialog && dialog.open) dialog.close();
+    backupLocked = false;
+    saveNow();
+    toast('Оставлена текущая версия');
+  }
+
+  function restoreBackup() {
+    var backup = readBackup();
+    var dialog = document.getElementById('backupDialog');
+    if (!backup) {
+      if (dialog && dialog.open) dialog.close();
+      backupLocked = false;
+      return;
+    }
+
+    state = normalizeSaved(backup.state);
+    backupLocked = false;
+    saveNow();
+    applyTheme();
+    fillSettings();
+    render();
+    if (dialog && dialog.open) dialog.close();
+    toast('Загружена резервная копия');
   }
 
   function seed() {
@@ -3948,6 +4062,18 @@
       if (action) action();
     });
 
+    var backupDialog = document.getElementById('backupDialog');
+    if (backupDialog) {
+      backupDialog.addEventListener('cancel', function (event) {
+        // Без выбора копию не трогаем: при следующем открытии спросим снова.
+        event.preventDefault();
+      });
+    }
+    var backupRestoreBtn = document.getElementById('backupRestoreBtn');
+    if (backupRestoreBtn) backupRestoreBtn.addEventListener('click', restoreBackup);
+    var backupKeepBtn = document.getElementById('backupKeepBtn');
+    if (backupKeepBtn) backupKeepBtn.addEventListener('click', keepCurrentBackup);
+
     els.screen.addEventListener('click', onClick);
     els.screen.addEventListener('keydown', function (event) {
       if (event.key !== 'Enter' || !event.target.dataset || !event.target.dataset.futureNew) return;
@@ -4081,6 +4207,7 @@
 
     document.getElementById('resetBtn').addEventListener('click', function () {
       askConfirm('Сбросить все привычки и историю?', 'Останутся только стартовые привычки.', function () {
+        backupLocked = false;
         var theme = state.settings.theme;
         state = defaults();
         state.settings.theme = theme;
@@ -4130,6 +4257,8 @@
   }
 
   function start() {
+    // Стартовый набор не должен затереть старую автоматическую копию до вопроса.
+    if (readBackup() && !state.settings.seeded) backupLocked = true;
     seed();
     applyTheme();
     bindChrome();
@@ -4160,6 +4289,7 @@
     }, 15 * 60 * 1000);
     checkReminders();
     checkUpdate();
+    checkBackupOnStart();
 
     setInterval(function () {
       var ids = Object.keys(state.running);
