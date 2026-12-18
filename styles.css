@@ -550,6 +550,22 @@ body.is-editing .toast { bottom: calc(142px + env(safe-area-inset-bottom)); }
   color: var(--on-accent);
 }
 
+.timer-wrap { flex: none; display: flex; align-items: center; gap: 6px; }
+
+.timer-edit {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--raised);
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+.timer-edit:active { transform: scale(0.96); }
+
 .plan-count {
   flex: none;
   padding: 0 11px;

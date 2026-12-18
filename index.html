@@ -11,8 +11,8 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Привычки" />
-  <meta name="app-version" content="0.7.5" />
-  <link rel="stylesheet" href="./styles.css?v=0.7.5" />
+  <meta name="app-version" content="0.7.6" />
+  <link rel="stylesheet" href="./styles.css?v=0.7.6" />
     <link rel="icon" type="image/png" href="favicon.png">
     <link rel="apple-touch-icon" href="apple-touch-icon.png">
 </head>
@@ -122,7 +122,7 @@
 
       <div class="field">
         <div class="label">ОБНОВЛЕНИЯ</div>
-        <p class="hint" id="versionText">ver.0.7.5</p>
+        <p class="hint" id="versionText">ver.0.7.6</p>
         <button class="btn btn--ghost" type="button" id="checkUpdateBtn">Проверить обновление</button>
         <p class="status" id="updateStatus" role="status"></p>
         <div class="button-row update-actions" id="updateSettingsActions" hidden>
@@ -166,6 +166,25 @@
     </form>
   </dialog>
 
+  <dialog class="dialog" id="timerDialog">
+    <form method="dialog" class="dialog__panel">
+      <h2 class="dialog__title" id="timerDialogTitle">Время вручную</h2>
+      <p class="hint" id="timerDialogHint">Впиши, сколько уже прошло. Таймер не запускается.</p>
+      <div class="field">
+        <div class="label">МИНУТЫ</div>
+        <input class="input" id="timerMinutes" type="number" min="0" max="1440" inputmode="numeric" />
+      </div>
+      <div class="field">
+        <div class="label">СЕКУНДЫ</div>
+        <input class="input" id="timerSeconds" type="number" min="0" max="59" inputmode="numeric" />
+      </div>
+      <div class="dialog__actions dialog__actions--split">
+        <button class="btn btn--ghost" type="button" data-close>Отмена</button>
+        <button class="btn btn--primary" type="button" id="timerSaveBtn">Сохранить</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog class="dialog" id="backupDialog">
     <div class="dialog__panel">
       <h2 class="dialog__title">Данные отличаются</h2>
@@ -181,6 +200,6 @@
 
   <noscript><p class="noscript">Для привычек дня нужен включённый JavaScript.</p></noscript>
 
-  <script src="./app.js?v=0.7.5"></script>
+  <script src="./app.js?v=0.7.6"></script>
 </body>
 </html>

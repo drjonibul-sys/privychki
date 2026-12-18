@@ -66,12 +66,13 @@
   var futureMode = 'day';
   var futureDate = startOfDay(new Date());
   var futureMonth = startOfMonth(new Date());
+  var timerEdit = null;
   var editor = null;
   var installEvent = null;
   var installed = false;
   var notifyFired = {};
   var notifyTimer = 0;
-  var appVersion = '0.7.5';
+  var appVersion = '0.7.6';
   var appUpdate = '';
   var deferredUpdate = '';
   var updateCheck = null;
@@ -101,6 +102,7 @@
       habitNotes: {},
       running: {},
       ownSets: [],
+      activeSetId: '',
       futurePlans: {},
       dayFilter: 'all',
       settings: { theme: 'dark', weekStart: 'monday', vacationUntil: '', seeded: false, notifyOn: false }
@@ -127,6 +129,7 @@
     if (saved.habitNotes && typeof saved.habitNotes === 'object') fresh.habitNotes = saved.habitNotes;
     if (saved.running && typeof saved.running === 'object') fresh.running = saved.running;
     if (Array.isArray(saved.ownSets)) fresh.ownSets = saved.ownSets;
+    if (typeof saved.activeSetId === 'string') fresh.activeSetId = saved.activeSetId;
     if (saved.futurePlans && typeof saved.futurePlans === 'object') {
       fresh.futurePlans = normalizeFuturePlans(saved.futurePlans);
     }
@@ -944,11 +947,48 @@
 
   // ---- прогресс и серии
 
+  function activeOwnSet() {
+    if (!state.activeSetId) return null;
+    return state.ownSets.filter(function (set) { return set.id === state.activeSetId; })[0] || null;
+  }
+
+  function inActiveSet(habit) {
+    var set = activeOwnSet();
+    if (!set) return true;
+    return set.habits.some(function (blueprint) {
+      if (blueprint.habitId && blueprint.habitId === habit.id) return true;
+      return String(blueprint.name || '').toLowerCase() === habit.name.toLowerCase();
+    });
+  }
+
+  function todayHabitsOn(date) {
+    return habitsOn(date).filter(inActiveSet);
+  }
+
+  function progressFor(list, date) {
+    var active = list.filter(function (habit) { return !isResting(habit, date); });
+    if (!active.length) return { done: 0, scheduled: 0, percent: 0 };
+    var done = active.filter(function (habit) { return isDone(habit, date); }).length;
+    return { done: done, scheduled: active.length, percent: Math.round(done / active.length * 100) };
+  }
+
   function progress(date) {
-    var list = habitsOn(date).filter(function (habit) { return !isResting(habit, date); });
-    if (!list.length) return { done: 0, scheduled: 0, percent: 0 };
-    var done = list.filter(function (habit) { return isDone(habit, date); }).length;
-    return { done: done, scheduled: list.length, percent: Math.round(done / list.length * 100) };
+    return progressFor(habitsOn(date), date);
+  }
+
+  function todayProgress(date) {
+    return progressFor(todayHabitsOn(date), date);
+  }
+
+  function todayRangeProgress(from, to) {
+    var done = 0;
+    var scheduled = 0;
+    daysBetween(from, to).forEach(function (date) {
+      var day = todayProgress(date);
+      done += day.done;
+      scheduled += day.scheduled;
+    });
+    return { done: done, scheduled: scheduled, percent: scheduled ? Math.round(done / scheduled * 100) : 0 };
   }
 
   function completion(from, to) {
@@ -1291,7 +1331,9 @@
 
   function todayScreen() {
     var now = new Date();
-    var day = progress(now);
+    var day = todayProgress(now);
+    var allToday = habitsOn(now);
+    var todayList = todayHabitsOn(now);
     var parts = [];
 
     parts.push(card(
@@ -1314,6 +1356,15 @@
 
     parts.push(weekRow(now));
 
+    var activeSet = activeOwnSet();
+    if (activeSet) {
+      parts.push('<button class="quiet" type="button" data-act="showAllHabits">' +
+        '<span class="accent">В «Сегодня» только «' + esc(activeSet.title) + '»</span>' +
+        '<span>Показать все привычки</span>' +
+        '<span class="chev">›</span>' +
+      '</button>');
+    }
+
     var missed = yesterdayMissed(now);
     if (missed.length) {
       parts.push(yesterdayCard(missed));
@@ -1325,8 +1376,10 @@
       parts.push(editBanner());
     }
 
-    if (!habitsOn(now).length) {
+    if (!allToday.length) {
       parts.push(card('<p class="hint" style="text-align:center">На сегодня привычек нет — добавь их кнопкой снизу или сними отпуск и паузу.</p>'));
+    } else if (!todayList.length) {
+      parts.push(card('<p class="hint" style="text-align:center">В наборе «' + esc(activeSet ? activeSet.title : '') + '» нет привычек на сегодня — выбери «Показать все привычки» выше или поправь дни в редакторе.</p>'));
     } else {
       parts.push(groups(now));
     }
@@ -1343,8 +1396,8 @@
 
   function weekRow(now) {
     var start = startOfWeek(now);
-    var current = completion(start, minDate(addDays(start, 6), startOfDay(now)));
-    var previous = completion(addDays(start, -7), addDays(start, -1));
+    var current = todayRangeProgress(start, minDate(addDays(start, 6), startOfDay(now)));
+    var previous = todayRangeProgress(addDays(start, -7), addDays(start, -1));
     var difference = current.percent - previous.percent;
     var streak = dayStreak();
 
@@ -1359,7 +1412,7 @@
   function yesterdayMissed(now) {
     if (now.getHours() >= 12) return [];
     var yesterday = addDays(now, -1);
-    return habitsOn(yesterday).filter(function (habit) {
+    return habitsOn(yesterday).filter(inActiveSet).filter(function (habit) {
       return !isResting(habit, yesterday) && !isDone(habit, yesterday);
     });
   }
@@ -1401,7 +1454,7 @@
   }
 
   function visibleHabits(date) {
-    return habitsOn(date).filter(function (habit) { return addFilter(habit, date); });
+    return todayHabitsOn(date).filter(function (habit) { return addFilter(habit, date); });
   }
 
   function partOf(habit) {
@@ -1482,9 +1535,12 @@
       control = '<span class="plan-count' + (done ? ' is-done' : '') + '">' + planCount(habit, date) + '/' + target(habit, date) + '</span>';
     } else {
       var running = !!state.running[habit.id];
-      control = '<button class="timer-btn' + (running ? ' is-running' : '') + '" type="button" data-act="timer" data-id="' + habit.id + '">' +
-        (running ? '■' : '▶') + ' <span data-clock="' + habit.id + '">' + clock(elapsed(habit)) + '</span>' +
-      '</button>';
+      control = '<div class="timer-wrap">' +
+        '<button class="timer-btn' + (running ? ' is-running' : '') + '" type="button" data-act="timer" data-id="' + habit.id + '">' +
+          (running ? '■' : '▶') + ' <span data-clock="' + habit.id + '">' + clock(elapsed(habit)) + '</span>' +
+        '</button>' +
+        '<button class="timer-edit" type="button" data-act="timerEdit" data-id="' + habit.id + '" data-date="' + key(date) + '" aria-label="Ввести время вручную">✎</button>' +
+      '</div>';
     }
 
     if (editing) {
@@ -2346,6 +2402,15 @@
       '<p class="hint">' + (picked.length ? picked.length + ' ' + plural(picked.length, 'привычка', 'привычки', 'привычек') + ' выбрано' : 'Отметь привычки для набора') + '</p>'
     ));
 
+    var activeSet = activeOwnSet();
+    if (activeSet) {
+      parts.push(card(
+        label('В «СЕГОДНЯ»') +
+        '<p class="hint">Сейчас на вкладке «Сегодня» показываются только привычки набора «' + esc(activeSet.title) + '».</p>' +
+        '<button class="btn btn--ghost btn--wide" type="button" data-act="showAllHabits">Показать все привычки</button>'
+      ));
+    }
+
     state.ownSets.forEach(function (set) {
       parts.push(setCard(set, true));
     });
@@ -2374,6 +2439,14 @@
         (missing === set.habits.length ? 'Добавить' : 'Добавить ' + missing) + '</button>'
       : '<span class="chip">уже есть</span>';
 
+    var isActiveSet = own && state.activeSetId === set.id;
+    var filterAction = own
+      ? (isActiveSet
+        ? '<p class="hint">Сейчас показывается в «Сегодня»</p>'
+        : '<button class="quiet" type="button" data-act="activateSet" data-key="' + set.id + '">' +
+          '<span>Показывать в «Сегодня»</span><span class="chev">›</span></button>')
+      : '';
+
     return '<article class="set-card">' +
       '<div class="set-card__head">' +
         '<span class="set-card__emoji">' + esc(set.emoji) + '</span>' +
@@ -2385,6 +2458,7 @@
         '<button class="icon-btn" type="button" data-act="shareSet" data-key="' + set.id + '" data-own="' + (own ? '1' : '0') + '" aria-label="Поделиться набором">↑</button>' +
         (own ? '<button class="icon-btn" type="button" data-act="deleteSet" data-key="' + set.id + '" aria-label="Удалить набор">🗑</button>' : '') +
       '</div>' +
+      filterAction +
     '</article>';
   }
 
@@ -3034,6 +3108,7 @@
 
     askConfirm('Удалить набор «' + set.title + '»?', 'Встроенные наборы остаются, привычки не меняются.', function () {
       state.ownSets = state.ownSets.filter(function (item) { return item.id !== key; });
+      if (state.activeSetId === key) state.activeSetId = '';
       saveNow();
       render();
       toast('Набор удалён');
@@ -3048,6 +3123,7 @@
       return picked.indexOf(habit.id) >= 0;
     }).map(function (habit) {
       return {
+        habitId: habit.id,
         name: habit.name,
         emoji: habit.emoji,
         type: habit.type,
@@ -3060,12 +3136,14 @@
 
     if (!blueprints.length) return;
 
-    state.ownSets.push({ id: 'own-' + Date.now().toString(36), title: name, emoji: '⭐', habits: blueprints });
+    var id = 'own-' + Date.now().toString(36);
+    state.ownSets.push({ id: id, title: name, emoji: '⭐', habits: blueprints });
+    state.activeSetId = id;
     ownSetName = '';
     picked = [];
     saveNow();
     render();
-    toast('Набор сохранён');
+    toast('Набор сохранён · в «Сегодня» только выбранные');
   }
 
   // ---- файлы
@@ -3117,6 +3195,7 @@
       habitNotes: {},
       running: raw.running && typeof raw.running === 'object' ? raw.running : {},
       ownSets: Array.isArray(raw.ownSets) ? raw.ownSets.map(normalizeSet) : [],
+      activeSetId: typeof raw.activeSetId === 'string' ? raw.activeSetId : '',
       futurePlans: normalizeFuturePlans(raw.futurePlans),
       settings: {},
       dayFilter: ['all', 'remaining', 'done'].indexOf(raw.dayFilter) >= 0 ? raw.dayFilter : ''
@@ -3166,6 +3245,7 @@
       var type = ['check', 'count', 'timer'].indexOf(blueprint.type) >= 0 ? blueprint.type : 'check';
       var days = Array.isArray(blueprint.days) ? blueprint.days.filter(inRange) : [];
       return {
+        habitId: typeof blueprint.habitId === 'string' ? blueprint.habitId : '',
         name: String(blueprint.name || '').trim() || 'Привычка',
         emoji: blueprint.emoji || '🎯',
         type: type,
@@ -3247,6 +3327,12 @@
       });
       if (!exists) state.ownSets.push(set);
     });
+
+    if (saved.activeSetId && state.ownSets.some(function (set) {
+      return set.id === saved.activeSetId;
+    })) {
+      state.activeSetId = saved.activeSetId;
+    }
 
     if (saved.futurePlans) {
       Object.keys(saved.futurePlans).forEach(function (dayKey) {
@@ -3418,6 +3504,51 @@
     }
   }
 
+  function openTimerDialog(habit, date) {
+    var dialog = document.getElementById('timerDialog');
+    var minutesInput = document.getElementById('timerMinutes');
+    var secondsInput = document.getElementById('timerSeconds');
+    if (!dialog || !minutesInput || !secondsInput) return;
+
+    var when = date || new Date();
+    var total = state.running[habit.id] && isSameDay(when, new Date()) ? elapsed(habit) : value(habit, when);
+    total = Math.max(0, Math.floor(total));
+
+    timerEdit = { habit: habit, date: when };
+    document.getElementById('timerDialogTitle').textContent = 'Время вручную · ' + habit.name;
+    document.getElementById('timerDialogHint').textContent =
+      'Цель дня — ' + target(habit, when) + ' ' + habit.unit + '. Впиши, сколько уже прошло; таймер не запускается.';
+    minutesInput.value = Math.floor(total / 60);
+    secondsInput.value = total % 60;
+    dialog.showModal();
+  }
+
+  function saveTimerDialog() {
+    if (!timerEdit) return;
+    var minutesInput = document.getElementById('timerMinutes');
+    var secondsInput = document.getElementById('timerSeconds');
+    var dialog = document.getElementById('timerDialog');
+    if (!minutesInput || !secondsInput) return;
+
+    var minutes = Math.max(0, Math.floor(Number(minutesInput.value) || 0));
+    var seconds = Math.min(59, Math.max(0, Math.floor(Number(secondsInput.value) || 0)));
+    var goal = Math.max(1, Math.round(target(timerEdit.habit, timerEdit.date))) * 60;
+    var total = Math.min(goal, minutes * 60 + seconds);
+
+    if (state.running[timerEdit.habit.id]) {
+      stopTimer(timerEdit.habit, timerEdit.date);
+    }
+    setValue(timerEdit.habit, timerEdit.date, total, false);
+    saveNow();
+    if (dialog && dialog.open) dialog.close();
+    render();
+    haptic();
+    toast(isDone(timerEdit.habit, timerEdit.date)
+      ? 'Выполнено · ' + subtitle(timerEdit.habit, timerEdit.date)
+      : 'Время сохранено · ' + subtitle(timerEdit.habit, timerEdit.date));
+    timerEdit = null;
+  }
+
   function reopenHabit(habit, date) {
     var when = date || new Date();
     setValue(habit, when, value(habit, when), false);
@@ -3483,6 +3614,13 @@
       var reopenItem = state.habits.filter(function (item) { return item.id === target.dataset.id; })[0];
       if (!reopenItem) return;
       reopenHabit(reopenItem, fromKey(target.dataset.date) || new Date());
+      return;
+    }
+
+    if (act === 'timerEdit') {
+      var timerEditHabit = state.habits.filter(function (item) { return item.id === target.dataset.id; })[0];
+      if (!timerEditHabit) return;
+      openTimerDialog(timerEditHabit, fromKey(target.dataset.date) || now);
       return;
     }
 
@@ -3712,6 +3850,25 @@
     }
 
     if (act === 'saveOwnSet') { saveOwnSet(); return; }
+    if (act === 'activateSet') {
+      var activateKey = target.dataset.key;
+      if (state.ownSets.some(function (set) { return set.id === activateKey; })) {
+        state.activeSetId = activateKey;
+        saveNow();
+        haptic();
+        render();
+        toast('В «Сегодня» только выбранные привычки');
+      }
+      return;
+    }
+    if (act === 'showAllHabits') {
+      state.activeSetId = '';
+      saveNow();
+      haptic();
+      render();
+      toast('Показаны все привычки');
+      return;
+    }
     if (act === 'addSet') { addSet(target.dataset.key, target.dataset.own); return; }
     if (act === 'shareSet') { shareSet(target.dataset.key, target.dataset.own); return; }
     if (act === 'deleteSet') { deleteSet(target.dataset.key); return; }
@@ -3943,7 +4100,7 @@
   function onPressStart(event) {
     var tile = event.target.closest ? event.target.closest('[data-tile]') : null;
     if (!tile || editMode) return;
-    if (event.target.closest('[data-act="toggle"],[data-act="step"],[data-act="timer"],[data-act="complete"],[data-act="reopen"],[data-act="planTask"],[data-act="planAdd"],[data-act="planRemove"],[data-act="removeHabit"],.plan__input,.note-line')) return;
+    if (event.target.closest('[data-act="toggle"],[data-act="step"],[data-act="timer"],[data-act="timerEdit"],[data-act="complete"],[data-act="reopen"],[data-act="planTask"],[data-act="planAdd"],[data-act="planRemove"],[data-act="removeHabit"],.plan__input,.note-line')) return;
     if (!isSameDay(fromKey(route.day) || new Date(), new Date())) return;
     if (route.name !== 'today') return;
 
@@ -4152,6 +4309,17 @@
     if (backupRestoreBtn) backupRestoreBtn.addEventListener('click', restoreBackup);
     var backupKeepBtn = document.getElementById('backupKeepBtn');
     if (backupKeepBtn) backupKeepBtn.addEventListener('click', keepCurrentBackup);
+
+    var timerSaveBtn = document.getElementById('timerSaveBtn');
+    if (timerSaveBtn) timerSaveBtn.addEventListener('click', saveTimerDialog);
+    var timerDialog = document.getElementById('timerDialog');
+    if (timerDialog) {
+      timerDialog.addEventListener('keydown', function (event) {
+        if (event.key !== 'Enter' || !event.target || event.target.tagName !== 'INPUT') return;
+        event.preventDefault();
+        saveTimerDialog();
+      });
+    }
 
     els.screen.addEventListener('click', onClick);
     els.screen.addEventListener('keydown', function (event) {
