@@ -426,6 +426,13 @@ body.is-editing .toast { bottom: calc(142px + env(safe-area-inset-bottom)); }
 .entry-btn:active { transform: scale(0.98); }
 .entry-btn__icon { font-size: 13px; }
 
+.entry-btn--outline {
+  border: 1px solid color-mix(in srgb, var(--tint, var(--accent)) 45%, transparent);
+  background: transparent;
+  color: var(--text);
+  box-shadow: none;
+}
+
 @keyframes tile-wobble {
   0%, 100% { transform: rotate(0deg); }
   25% { transform: rotate(-0.33deg); }

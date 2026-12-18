@@ -1,5 +1,5 @@
 /* Офлайн-сборка: новый кеш становится активным только после полной загрузки. */
-const VERSION = '0.7.4';
+const VERSION = '0.7.5';
 const SCOPE = new URL(self.registration.scope);
 const CACHE_PREFIX = 'privychki-pwa:' + encodeURIComponent(SCOPE.pathname) + ':';
 const CACHE = CACHE_PREFIX + VERSION;

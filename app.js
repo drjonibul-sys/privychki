@@ -71,7 +71,7 @@
   var installed = false;
   var notifyFired = {};
   var notifyTimer = 0;
-  var appVersion = '0.7.4';
+  var appVersion = '0.7.5';
   var appUpdate = '';
   var deferredUpdate = '';
   var updateCheck = null;
@@ -522,13 +522,29 @@
     return entry ? Number(entry.value) || 0 : 0;
   }
 
-  function setValue(habit, date, next) {
+  function entryFor(habit, date) {
+    var day = state.log[key(date)];
+    return day ? day[habit.id] || null : null;
+  }
+
+  function isPartiallyCompleted(habit, date) {
+    if (!habit || (habit.type !== 'count' && habit.type !== 'timer')) return false;
+    var entry = entryFor(habit, date);
+    return !!entry && entry.completed === true;
+  }
+
+  function setValue(habit, date, next, completed) {
     var dayKey = key(date);
     var day = state.log[dayKey] || {};
     if (next <= 0) {
       delete day[habit.id];
     } else {
-      day[habit.id] = { value: next, updatedAt: new Date().toISOString() };
+      var entry = day[habit.id] || {};
+      entry.value = next;
+      entry.updatedAt = new Date().toISOString();
+      if (completed === true) entry.completed = true;
+      else if (completed === false) delete entry.completed;
+      day[habit.id] = entry;
     }
     if (Object.keys(day).length) {
       state.log[dayKey] = day;
@@ -539,6 +555,7 @@
   }
 
   function isDone(habit, date) {
+    if (isPartiallyCompleted(habit, date)) return true;
     var stored = value(habit, date);
     if (habit.type === 'check') return stored >= 1;
     if (habit.type === 'count') return stored >= target(habit, date);
@@ -806,13 +823,16 @@
       return;
     }
     if (habit.type === 'count') {
-      var goal = target(habit, date);
-      setValue(habit, date, value(habit, date) >= goal ? 0 : goal);
+      if (isDone(habit, date)) {
+        setValue(habit, date, 0, false);
+      } else {
+        completeHabit(habit, date);
+      }
       return;
     }
     if (habit.type === 'plan') {
       if (isDone(habit, date)) {
-        setValue(habit, date, 0);
+        setValue(habit, date, 0, false);
       } else {
         completeHabit(habit, date);
       }
@@ -821,16 +841,21 @@
     if (state.running[habit.id]) {
       stopTimer(habit, date);
     } else {
-      startTimer(habit);
+      startTimer(habit, date);
     }
   }
 
   function step(habit, by, date) {
-    var next = value(habit, date) + by;
-    setValue(habit, date, Math.min(Math.max(0, next), target(habit, date)));
+    var goal = target(habit, date);
+    var capped = Math.min(Math.max(0, value(habit, date) + by), goal);
+    setValue(habit, date, capped, capped >= goal ? false : undefined);
   }
 
-  function startTimer(habit) {
+  function startTimer(habit, date) {
+    // Продолжение таймера снова открывает привычку, закрытую не полностью.
+    if (isPartiallyCompleted(habit, date || new Date())) {
+      setValue(habit, date || new Date(), value(habit, date || new Date()), false);
+    }
     state.running[habit.id] = new Date().toISOString();
     save();
   }
@@ -866,13 +891,17 @@
   function subtitle(habit, date) {
     if (isResting(habit, date)) return 'сегодня отдыхаем';
     if (habit.type === 'check') return isDone(habit, date) ? 'сделано' : 'не отмечено';
-    if (habit.type === 'count') return Math.round(value(habit, date)) + ' из ' + target(habit, date) + ' ' + habit.unit;
+    if (habit.type === 'count') {
+      var countText = Math.round(value(habit, date)) + ' из ' + target(habit, date) + ' ' + habit.unit;
+      return countText + (isPartiallyCompleted(habit, date) ? ' · закрыто' : '');
+    }
     if (habit.type === 'plan') {
       var checked = planCount(habit, date);
       var goal = target(habit, date);
       return isDone(habit, date) ? 'всё готово · ' + checked + ' из ' + goal : checked + ' из ' + goal + ' ' + habit.unit;
     }
-    return minutes(elapsed(habit)) + ' из ' + target(habit, date) + ' ' + habit.unit;
+    var timerText = minutes(elapsed(habit)) + ' из ' + target(habit, date) + ' ' + habit.unit;
+    return timerText + (isPartiallyCompleted(habit, date) ? ' · закрыто' : '');
   }
 
   function dayNote(date) {
@@ -946,6 +975,7 @@
 
   function ratio(habit, date) {
     if (!runs(habit, date) || isResting(habit, date)) return 0;
+    if (isPartiallyCompleted(habit, date)) return 1;
     var stored = value(habit, date);
     if (habit.type === 'check') return stored >= 1 ? 1 : 0;
     if (habit.type === 'count') return Math.min(1, Math.max(0, stored / target(habit, date)));
@@ -1461,6 +1491,18 @@
       control = '<button class="tile-remove" type="button" data-act="removeHabit" data-id="' + habit.id + '" aria-label="Убрать «' + esc(habit.name) + '» из списка">−</button>';
     }
 
+    var partial = isPartiallyCompleted(habit, date);
+    var entryButton = '';
+    if (!resting && !editing) {
+      if (partial) {
+        entryButton = '<button class="entry-btn entry-btn--outline" type="button" data-act="reopen" data-id="' + habit.id + '" data-date="' + key(date) + '" aria-label="Открыть «' + esc(habit.name) + '» снова">' +
+          '<span class="entry-btn__icon">↺</span> Открыть</button>';
+      } else if (!done && habit.type !== 'check') {
+        entryButton = '<button class="entry-btn" type="button" data-act="complete" data-id="' + habit.id + '" data-date="' + key(date) + '" aria-label="Выполнить «' + esc(habit.name) + '»">' +
+          '<span class="entry-btn__icon">✓</span> Выполнить</button>';
+      }
+    }
+
     return '<article class="habit' + (done && !resting ? ' is-done' : '') + (editing ? ' is-editing' : '') +
       '" style="--tint:' + tint + '" data-tile="' + habit.id + '"' +
       (editing ? ' draggable="true" data-drag="' + habit.id + '"' : '') + '>' +
@@ -1476,10 +1518,7 @@
         '</span>' : '') +
         control +
       '</div>' +
-      (!resting && !editing && !done && habit.type !== 'check'
-        ? '<button class="entry-btn" type="button" data-act="complete" data-id="' + habit.id + '" data-date="' + key(date) + '" aria-label="Выполнить «' + esc(habit.name) + '»">' +
-          '<span class="entry-btn__icon">✓</span> Выполнить</button>'
-        : '') +
+      entryButton +
       (!resting && !editing && habit.type === 'plan' ? planList(habit, date) : '') +
       (editing ? '' :
         '<label class="note-line"><span>заметка</span>' +
@@ -3328,11 +3367,19 @@
   function completeHabit(habit, date) {
     var when = date || new Date();
     var limit = Math.max(1, Math.round(target(habit, when)));
+    var partial = false;
 
     if (habit.type === 'timer') {
       // Запущенный таймер сначала закрываем, чтобы его минуты не потерялись.
       if (state.running[habit.id]) stopTimer(habit, when);
-      setValue(habit, when, limit * 60);
+      var timerStored = value(habit, when);
+      var timerGoal = limit * 60;
+      if (timerStored > 0 && timerStored < timerGoal) {
+        setValue(habit, when, timerStored, true);
+        partial = true;
+      } else {
+        setValue(habit, when, timerGoal, false);
+      }
     } else if (habit.type === 'plan') {
       // Все дела именно этого дня отмечаются разом.
       var dayKey = key(when);
@@ -3344,15 +3391,40 @@
         day[task.key] = task.entry;
       });
       state.log[dayKey] = day;
-      setValue(habit, when, target(habit, when));
+      setValue(habit, when, target(habit, when), false);
+    } else if (habit.type === 'count') {
+      var countStored = value(habit, when);
+      if (countStored > 0 && countStored < limit) {
+        setValue(habit, when, countStored, true);
+        partial = true;
+      } else {
+        setValue(habit, when, limit, false);
+      }
     } else {
-      setValue(habit, when, limit);
+      setValue(habit, when, limit, false);
     }
 
     save();
     haptic();
     render();
-    toast('Выполнено · ' + subtitle(habit, when));
+    if (partial) {
+      if (habit.type === 'timer') {
+        toast('Закрыто · ' + minutes(value(habit, when)) + ' из ' + limit + ' ' + habit.unit);
+      } else {
+        toast('Закрыто · ' + Math.round(value(habit, when)) + ' из ' + limit + ' ' + habit.unit);
+      }
+    } else {
+      toast('Выполнено · ' + subtitle(habit, when));
+    }
+  }
+
+  function reopenHabit(habit, date) {
+    var when = date || new Date();
+    setValue(habit, when, value(habit, when), false);
+    save();
+    haptic();
+    render();
+    toast('Привычка снова открыта');
   }
 
   // ---- события
@@ -3407,6 +3479,13 @@
       return;
     }
 
+    if (act === 'reopen') {
+      var reopenItem = state.habits.filter(function (item) { return item.id === target.dataset.id; })[0];
+      if (!reopenItem) return;
+      reopenHabit(reopenItem, fromKey(target.dataset.date) || new Date());
+      return;
+    }
+
     if (act === 'planAdd') {
       var planToAdd = state.habits.filter(function (item) { return item.id === target.dataset.id; })[0];
       var addDate = fromKey(target.dataset.date) || new Date();
@@ -3448,7 +3527,7 @@
       if (act === 'toggle') toggle(habit, actingDate);
       if (act === 'step') step(habit, Number(target.dataset.delta) || 1, actingDate);
       if (act === 'timer') {
-        if (state.running[habit.id]) stopTimer(habit, actingDate); else startTimer(habit);
+        if (state.running[habit.id]) stopTimer(habit, actingDate); else startTimer(habit, actingDate);
         save();
       }
       render();
@@ -3864,7 +3943,7 @@
   function onPressStart(event) {
     var tile = event.target.closest ? event.target.closest('[data-tile]') : null;
     if (!tile || editMode) return;
-    if (event.target.closest('[data-act="toggle"],[data-act="step"],[data-act="timer"],[data-act="complete"],[data-act="planTask"],[data-act="planAdd"],[data-act="planRemove"],[data-act="removeHabit"],.plan__input,.note-line')) return;
+    if (event.target.closest('[data-act="toggle"],[data-act="step"],[data-act="timer"],[data-act="complete"],[data-act="reopen"],[data-act="planTask"],[data-act="planAdd"],[data-act="planRemove"],[data-act="removeHabit"],.plan__input,.note-line')) return;
     if (!isSameDay(fromKey(route.day) || new Date(), new Date())) return;
     if (route.name !== 'today') return;
 
